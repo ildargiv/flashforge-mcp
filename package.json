@@ -1,0 +1,49 @@
+{
+  "name": "flashforge-mcp",
+  "version": "1.1.0",
+  "description": "MCP server for AI-powered 3D printing: let Claude, ChatGPT/Codex, Cursor or any MCP agent slice STL/3MF with Flash Studio (OrcaSlicer) for FlashForge AD5X, Creator 5, Guider 4 — and learn your printer, material and settings habits.",
+  "type": "module",
+  "bin": {
+    "flashforge-mcp": "server.mjs"
+  },
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check server.mjs",
+    "test": "node --test test/mcp.test.mjs",
+    "smoke": "node smoke.mjs flash_profiles"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "3d-printing",
+    "3d-printer",
+    "slicer",
+    "orcaslicer",
+    "flash-studio",
+    "flashforge",
+    "flashforge-ad5x",
+    "creator-5",
+    "guider-4",
+    "ai-agent",
+    "llm",
+    "claude",
+    "chatgpt",
+    "cursor",
+    "opencode",
+    "gcode",
+    "stl",
+    "3mf",
+    "additive-manufacturing",
+    "automation",
+    "memory",
+    "personalization",
+    "print-history",
+    "adaptive-workflow"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

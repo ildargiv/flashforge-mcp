@@ -1,0 +1,15 @@
+# Dependencies (this project has none, but keep the folder out of git)
+node_modules/
+
+# Slicer output and scratch files
+*.gcode
+*.gx
+*.3mf.bak
+*.tmp
+tmp/
+.tmp/
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
