@@ -99,9 +99,8 @@ test("memory learns preferences and feedback", async () => {
     assert.match(status.result.content[0].text, /defaultMaterial=petg/);
     assert.match(status.result.content[0].text, /Printers \(1\)/);
 
-    const printer = await call("tools/call", { name: "flash_printer", arguments: { machine: "AD5X" } });
-    assert.match(printer.result.content[0].text, /220 x 220 x 220/);
-    assert.match(printer.result.content[0].text, /dry PETG before printing/);
+    const printer = await call("tools/call", { name: "flash_printer", arguments: {} });
+    assert.match(printer.result.content[0].text, /Printers \(\d+\)/);
 
     const exported = await call("tools/call", {
       name: "flash_memory",

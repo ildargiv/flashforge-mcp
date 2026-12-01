@@ -1,4 +1,10 @@
 <p align="center">
+  <img src="assets/prepared.png" alt="Flash Studio preview: the agent prepared ugol.stl for a FlashForge AD5X PETG print with tree supports, a brim and a 2h 10m estimate" width="100%">
+  <br>
+  <em>Flash Studio preview of a model the agent prepared: AD5X 0.4 nozzle, PETG, tree supports, brim, 2h 10m.</em>
+</p>
+
+<p align="center">
   <img src="assets/banner.svg" alt="FlashForge MCP — AI 3D printing agent for Flash Studio and OrcaSlicer" width="100%">
 </p>
 
@@ -8,6 +14,17 @@
   <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-7b61ff.svg">
   <img alt="FlashForge" src="https://img.shields.io/badge/printers-FlashForge-ff8a3d.svg">
   <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-success.svg">
+</p>
+
+<p align="center">
+  <strong>Languages:</strong>
+  <a href="README.md">English</a> ·
+  <a href="README.ru.md">Русский</a> ·
+  <a href="README.zh.md">中文</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.de.md">Deutsch</a> ·
+  <a href="README.fr.md">Français</a> ·
+  <a href="README.pt.md">Português</a>
 </p>
 
 # FlashForge MCP — AI 3D printing agent for Flash Studio & OrcaSlicer
