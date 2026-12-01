@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlashForge MCP — AI agent for 3D printing (Flash Studio / OrcaSlicer)</title>
+<meta name="description" content="MCP server that lets Claude, ChatGPT, Cursor or any AI agent slice STL and 3MF files for FlashForge 3D printers: automatic orientation, supports, brim, and a memory that learns your printer and settings.">
+<meta name="keywords" content="MCP server 3D printing, AI 3D printing agent, slice STL with AI, Claude 3D printer, ChatGPT 3D printing, OrcaSlicer MCP, Flash Studio CLI, FlashForge AD5X, Creator 5, Guider 4, STL to G-code, automatic supports">
+<meta name="author" content="ildargiv">
+<link rel="canonical" href="https://ildargiv.github.io/flashforge-mcp/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="FlashForge MCP — AI agent for 3D printing">
+<meta property="og:description" content="Let an AI agent slice STL/3MF for FlashForge printers with automatic supports, orientation and a memory that learns your habits.">
+<meta property="og:url" content="https://ildargiv.github.io/flashforge-mcp/">
+<meta property="og:image" content="https://ildargiv.github.io/flashforge-mcp/assets/banner.svg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="FlashForge MCP — AI agent for 3D printing">
+<meta name="twitter:description" content="MCP server for FlashForge printers: geometry-aware slicing, supports, brim and local learning memory.">
+<meta name="twitter:image" content="https://ildargiv.github.io/flashforge-mcp/assets/banner.svg">
+<link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/ildargiv/flashforge-mcp/main/README.md">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1020'/%3E%3Cpath d='M14 42l18-10 18 10-18 10z' fill='none' stroke='%234cc9f0' stroke-width='3'/%3E%3Cpath d='M14 32l18-10 18 10' fill='none' stroke='%23ff8a3d' stroke-width='3'/%3E%3C/svg%3E">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "FlashForge MCP",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Windows, macOS, Linux",
+      "description": "Model Context Protocol server that lets an AI agent slice STL/3MF files for FlashForge 3D printers using the Flash Studio (OrcaSlicer) CLI, with automatic orientation, supports, brim and a local memory of user preferences.",
+      "url": "https://github.com/ildargiv/flashforge-mcp",
+      "downloadUrl": "https://github.com/ildargiv/flashforge-mcp",
+      "codeRepository": "https://github.com/ildargiv/flashforge-mcp",
+      "programmingLanguage": "JavaScript",
+      "license": "https://opensource.org/licenses/MIT",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "author": { "@type": "Person", "name": "ildargiv", "url": "https://github.com/ildargiv" },
+      "featureList": [
+        "STL, 3MF and OBJ to G-code slicing",
+        "Automatic orientation from overhang analysis",
+        "Automatic tree supports and brim",
+        "Material presets for PLA, PETG, ABS, ASA, TPU",
+        "Support for the whole FlashForge printer lineup",
+        "Local memory that learns printers, materials and settings"
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Can an AI agent slice a 3D model?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. FlashForge MCP wraps the Flash Studio (OrcaSlicer) CLI and adds geometry analysis, so Claude, ChatGPT, Cursor or any MCP-capable agent can turn an STL or 3MF into a printable G-code file." }
+        },
+        {
+          "@type": "Question",
+          "name": "Which 3D printers are supported?",
+          "acceptedAnswer": { "@type": "Answer", "text": "The whole FlashForge lineup bundled with Flash Studio: AD5X, Adventurer 3, 5M, 5M Pro and A5, Creator 5 and 5 Pro, Guider 2s, 3 Ultra, 4 and 4 Pro, including HF hotends." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it choose supports and orientation automatically?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. It measures overhang area and bed contact, rotates the model only when overhangs drop sharply or it stops fitting, and enables tree supports only when the overhang is real." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does the agent remember my printer and preferences?",
+          "acceptedAnswer": { "@type": "Answer", "text": "It stores them locally in ~/.flashforge-mcp/memory.json: default machine, material and quality, per-printer habits, repeated overrides, material temperatures and print history. Nothing is sent to a server." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it work with Claude, ChatGPT, Cursor and OpenCode?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. It is a standard stdio MCP server, so any MCP client can use it. Configuration examples for Claude Desktop, Cursor and OpenCode are in the README." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it send the file to the printer?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. It slices locally and returns a .gcode file. Uploading and printing are left to Flash Studio, the printer LAN API or your own automation." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>
+  :root{
+    --bg:#080b16; --bg2:#0d1326; --card:#111a30; --line:rgba(255,255,255,.09);
+    --text:#e8eefc; --muted:#94a3c4; --hot:#ff8a3d; --hot2:#ff4d6d;
+    --cool:#4cc9f0; --violet:#7b61ff; --ok:#38d39f;
+    --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:radial-gradient(1200px 700px at 80% -10%,#1b2450 0%,transparent 60%),radial-gradient(900px 600px at -10% 20%,#2a1430 0%,transparent 55%),var(--bg);color:var(--text);font:16px/1.65 "Segoe UI",Inter,system-ui,-apple-system,sans-serif}
+  a{color:var(--cool);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+  header{position:sticky;top:0;z-index:10;backdrop-filter:blur(12px);background:rgba(8,11,22,.72);border-bottom:1px solid var(--line)}
+  nav{display:flex;align-items:center;gap:22px;height:64px}
+  .brand{font-weight:700;letter-spacing:.2px;display:flex;align-items:center;gap:10px;margin-right:auto}
+  .brand svg{width:26px;height:26px}
+  nav a{color:var(--muted);font-size:14.5px}
+  nav a:hover{color:var(--text);text-decoration:none}
+  .btn{display:inline-block;padding:11px 18px;border-radius:12px;font-weight:600;font-size:15px;border:1px solid var(--line);color:var(--text);background:rgba(255,255,255,.04)}
+  .btn:hover{text-decoration:none;border-color:rgba(255,255,255,.24);transform:translateY(-1px)}
+  .btn.primary{background:linear-gradient(100deg,var(--hot),var(--hot2));border:0;color:#160a05}
+  .hero{padding:84px 0 34px}
+  .kicker{color:var(--cool);font:600 12.5px/1 var(--mono);letter-spacing:.24em;text-transform:uppercase}
+  h1{font-size:clamp(38px,6vw,66px);line-height:1.06;letter-spacing:-.03em;margin:18px 0 18px;font-weight:750}
+  h1 em{font-style:normal;background:linear-gradient(95deg,var(--hot),var(--hot2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{font-size:clamp(17px,2vw,21px);color:#c3cee6;max-width:760px}
+  .cta{display:flex;gap:12px;flex-wrap:wrap;margin:30px 0 12px}
+  .meta{color:var(--muted);font-size:14px}
+  .term{margin:34px 0 0;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,#0d1428,#0a0f1f);overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+  .term .bar{display:flex;gap:7px;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .dot{width:11px;height:11px;border-radius:50%;background:#2b3552}
+  .dot:nth-child(1){background:#ff5f57}.dot:nth-child(2){background:#febc2e}.dot:nth-child(3){background:#28c840}
+  pre{margin:0;padding:20px 22px;overflow:auto;font:13.5px/1.75 var(--mono);color:#c9d6f0}
+  pre .k{color:var(--violet)} pre .s{color:var(--ok)} pre .c{color:#5c6b8f} pre .n{color:var(--hot)}
+  section{padding:64px 0;border-top:1px solid var(--line)}
+  h2{font-size:clamp(26px,3.4vw,36px);letter-spacing:-.02em;margin:0 0 10px}
+  h3{font-size:19px;margin:0 0 8px}
+  .sub{color:var(--muted);max-width:760px;margin:0 0 34px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+  .card{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));border:1px solid var(--line);border-radius:14px;padding:22px}
+  .card p{color:var(--muted);margin:0;font-size:15px}
+  .card .ico{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:rgba(76,201,240,.12);color:var(--cool);font-weight:700;margin-bottom:14px}
+  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12.5px;letter-spacing:.08em;text-transform:uppercase}
+  td:first-child{font-weight:600;white-space:nowrap}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(123,97,255,.16);color:#b8a9ff;font:600 12px/1.8 var(--mono)}
+  .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+  .steps .card pre{padding:0;background:none;font-size:12.5px;margin-top:10px}
+  details{border-bottom:1px solid var(--line);padding:16px 0}
+  summary{cursor:pointer;font-weight:600;font-size:16.5px;list-style:none}
+  summary::-webkit-details-marker{display:none}
+  summary::before{content:"+";color:var(--hot);margin-right:12px;font-family:var(--mono)}
+  details[open] summary::before{content:"–"}
+  details p{color:var(--muted);margin:12px 0 0 24px}
+  footer{padding:44px 0 60px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+  footer .wrap{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+  @media(max-width:640px){nav a:not(.btn){display:none}.hero{padding-top:56px}}
+</style>
+</head>
+<body>
+
+<header>
+  <nav class="wrap">
+    <span class="brand">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 40l20-11 20 11-20 11z" fill="none" stroke="#4cc9f0" stroke-width="3"/><path d="M12 30l20-11 20 11" fill="none" stroke="#ff8a3d" stroke-width="3"/></svg>
+      FlashForge MCP
+    </span>
+    <a href="#features">Features</a>
+    <a href="#printers">Printers</a>
+    <a href="#memory">Memory</a>
+    <a href="#install">Install</a>
+    <a href="#faq">FAQ</a>
+    <a class="btn primary" href="https://github.com/ildargiv/flashforge-mcp">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <p class="kicker">Model Context Protocol · local · zero dependencies</p>
+    <h1>Your AI agent can <em>slice for your 3D printer</em>.</h1>
+    <p class="lead">FlashForge MCP connects Claude, ChatGPT/Codex, Cursor or OpenCode to Flash Studio (OrcaSlicer). Ask in plain language — get a ready-to-print G-code file with the right orientation, supports, brim and temperatures. It also learns your printer and settings habits, so advice improves with every print.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/ildargiv/flashforge-mcp">Get it on GitHub</a>
+      <a class="btn" href="https://github.com/ildargiv/flashforge-mcp#install">Install in 2 minutes</a>
+    </div>
+    <p class="meta">MIT licensed · works offline · no telemetry · Node.js 18+</p>
+
+    <div class="term">
+      <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+<pre><span class="c"># you</span>
+Slice <span class="s">bracket.3mf</span> for my AD5X in PETG. Auto supports, check it fits.
+
+<span class="c"># the agent calls</span>
+<span class="k">flash_advise</span> { stl: <span class="s">"bracket.3mf"</span> }
+  Machine:     Flashforge AD5X 0.4 nozzle (220 x 220 x 220 mm)
+  Material:    PETG 250/80 °C        <span class="c"># from your memory</span>
+  Orientation: rotate X 180° (overhangs 1600 → 64 mm²)
+  Supports:    none
+  Brim:        auto
+  From memory: supportTopZDistance=0.3, dry PETG 4 h
+
+<span class="k">flash_slice</span> { stl: <span class="s">"bracket.3mf"</span>, material: <span class="s">"petg"</span> }
+  Sliced -&gt; bracket.gcode
+  Time: <span class="n">15m 55s</span> · Layers: 100 · Filament: 3.74 g
+  Supports: none · Brim: auto_brim
+  Memory: Flashforge AD5X 0.4 nozzle ×12, PETG ×7</pre>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>What it actually does</h2>
+      <p class="sub">Not a chat wrapper — a deterministic tool set an agent can reason about. Every decision is measured, applied and verified against the generated G-code.</p>
+      <div class="grid">
+        <div class="card"><div class="ico">◇</div><h3>Geometry first</h3><p>Bounding box, volume, bed contact, overhang area and five alternative orientations. The agent sees the model before it slices.</p></div>
+        <div class="card"><div class="ico">↻</div><h3>Orientation that pays off</h3><p>Rotates only when overhangs drop sharply or the part stops fitting. A T-shaped part went from 1600 mm² overhang and 53 min to 64 mm² and 15 min.</p></div>
+        <div class="card"><div class="ico">⌁</div><h3>Supports only when needed</h3><p>Tree/organic supports with material-aware gaps: 0.26 mm for PETG, 0.18 mm for PLA. Vases, lattices and tree trunks print clean.</p></div>
+        <div class="card"><div class="ico">▤</div><h3>Whole printer lineup</h3><p>AD5X, Adventurer 3 / 5M / 5M Pro / A5, Creator 5 / 5 Pro, Guider 2s / 3 Ultra / 4 / 4 Pro, including HF hotends.</p></div>
+        <div class="card"><div class="ico">✓</div><h3>Verified output</h3><p>After slicing the server compares requested settings with the G-code header and warns when Flash Studio silently replaced something.</p></div>
+        <div class="card"><div class="ico">◐</div><h3>Learns you</h3><p>Remembers machine, material, quality and repeated overrides, logs every print and records corrections after failures.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="printers">
+    <div class="wrap">
+      <h2>Supported printers</h2>
+      <p class="sub">Any concrete FlashForge profile bundled with Flash Studio is resolved automatically by family, nozzle and compatibility — not by filename guessing.</p>
+      <table>
+        <thead><tr><th>Family</th><th>Build volume, mm</th><th>Nozzles</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>AD5X <span class="pill">default</span></td><td>220 × 220 × 220</td><td>0.25 / 0.4 / 0.6 / 0.8</td><td>IFS, 4 spools, flexible PEI</td></tr>
+          <tr><td>Adventurer 5M / 5M Pro</td><td>220 × 220 × 220</td><td>0.25 / 0.4 / 0.6 / 0.8</td><td>single material; Pro is enclosed</td></tr>
+          <tr><td>Adventurer A5</td><td>220 × 220 × 220</td><td>0.25 / 0.4 / 0.6 / 0.8</td><td>single material</td></tr>
+          <tr><td>Adventurer 3 Series</td><td>150 × 150 × 150</td><td>0.4 / 0.6</td><td>compact enclosed bed</td></tr>
+          <tr><td>Creator 5 / 5 Pro</td><td>256 × 256 × 256</td><td>0.25 / 0.4 / 0.6 / 0.8</td><td>4 independent hotends</td></tr>
+          <tr><td>Guider 2s</td><td>280 × 250 × 300</td><td>0.4</td><td>enclosed, PLA-oriented profiles</td></tr>
+          <tr><td>Guider 3 Ultra</td><td>300 × 330 × 600</td><td>0.4 / 0.6 / 0.8</td><td>2 hotends, tall chamber</td></tr>
+          <tr><td>Guider 4 / 4 Pro</td><td>300 × 300 × 300</td><td>0.4 / 0.6 / 0.8 + HF</td><td>IFS, high-flow hotends</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="memory">
+    <div class="wrap">
+      <h2>A memory that improves with every print</h2>
+      <p class="sub">The server keeps a local profile in <code>~/.flashforge-mcp/memory.json</code>. No cloud, no telemetry, and explicit arguments always win.</p>
+      <div class="steps">
+        <div class="card">
+          <h3>1. It studies the printer</h3>
+          <p><code>flash_printer</code> reads real profiles: build volume, nozzle, layer range, multi-material capacity, enclosure, compatible processes and filaments, temperature envelope.</p>
+        </div>
+        <div class="card">
+          <h3>2. It advises before slicing</h3>
+          <p><code>flash_advise</code> combines geometry with your history: plan, risks, similar past prints and a ready-to-paste slice call.</p>
+        </div>
+        <div class="card">
+          <h3>3. It learns from feedback</h3>
+          <p>After a failed print, record the correction once — after two repeats it is applied automatically next time.</p>
+          <pre><span class="k">flash_memory</span> {
+  action: <span class="s">"feedback"</span>,
+  outcome: <span class="s">"failed"</span>,
+  notes: [<span class="s">"supports fused"</span>],
+  corrections: { supportTopZDistance: 0.3 }
+}</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <p class="sub">Requirements: Node.js 18+ and Flash Studio installed (it ships the CLI and all printer profiles). No npm packages.</p>
+      <div class="steps">
+        <div class="card">
+          <h3>1. Clone and verify</h3>
+          <pre>git clone https://github.com/ildargiv/flashforge-mcp.git
+cd flashforge-mcp
+node smoke.mjs flash_profiles</pre>
+        </div>
+        <div class="card">
+          <h3>2. Connect your agent</h3>
+          <pre>{
+  "mcpServers": {
+    "flashforge": {
+      "command": "node",
+      "args": ["C:\\path\\to\\flashforge-mcp\\server.mjs"]
+    }
+  }
+}</pre>
+        </div>
+        <div class="card">
+          <h3>3. Ask</h3>
+          <pre>Which FlashForge printers can you slice for?
+Plan bracket.3mf for my AD5X in PETG.
+Slice hook.stl with auto supports and a brim.</pre>
+        </div>
+      </div>
+      <p class="meta" style="margin-top:22px">Works with Claude Desktop, Claude Code, Cursor, OpenCode, Cline, Windsurf, ChatGPT/Codex via an MCP bridge — any stdio MCP client.</p>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <h2>FAQ</h2>
+      <details><summary>Can an AI agent slice a 3D model?</summary><p>Yes. FlashForge MCP wraps the Flash Studio (OrcaSlicer) CLI and adds geometry analysis, so an agent can turn an STL or 3MF into printable G-code without clicking through a GUI.</p></details>
+      <details><summary>Which printers are supported?</summary><p>The whole FlashForge lineup bundled with Flash Studio: AD5X, Adventurer 3 / 5M / 5M Pro / A5, Creator 5 / 5 Pro, Guider 2s / 3 Ultra / 4 / 4 Pro, including HF hotends.</p></details>
+      <details><summary>Does it choose supports and orientation automatically?</summary><p>Yes. It measures overhang area and bed contact, rotates only on a clear win, and enables tree supports only when the overhang justifies them.</p></details>
+      <details><summary>Does it remember my printer and preferences?</summary><p>Yes, locally: default machine/material/quality, per-printer habits, repeated overrides, material temperatures and print history. Nothing leaves the machine, and <code>FLASHFORGE_MCP_NO_MEMORY=1</code> disables writing.</p></details>
+      <details><summary>Does it work with Claude, ChatGPT, Cursor and OpenCode?</summary><p>Yes — it is a standard stdio MCP server. Configuration examples for Claude Desktop, Cursor and OpenCode are in the README.</p></details>
+      <details><summary>Does it send the file to the printer?</summary><p>No. It slices locally and returns a .gcode file. Uploading and printing are left to Flash Studio, the printer's LAN API or your own automation.</p></details>
+      <details><summary>Is it free?</summary><p>Yes, MIT licensed. No cloud calls, no telemetry, no account.</p></details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 ildargiv · MIT</span>
+    <a href="https://github.com/ildargiv/flashforge-mcp">GitHub</a>
+    <a href="https://github.com/ildargiv/flashforge-mcp/blob/main/README.md">Documentation</a>
+    <a href="https://github.com/ildargiv/flashforge-mcp/blob/main/docs/troubleshooting.md">Troubleshooting</a>
+    <a href="llms.txt">llms.txt</a>
+  </div>
+</footer>
+
+</body>
+</html>

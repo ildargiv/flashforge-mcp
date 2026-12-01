@@ -1,0 +1,75 @@
+# FlashForge MCP
+
+> FlashForge MCP is a free, open-source Model Context Protocol (MCP) server that lets an AI agent slice STL, 3MF and OBJ files into G-code for FlashForge 3D printers using the Flash Studio (OrcaSlicer) CLI. It analyzes geometry, chooses orientation, supports and brim, applies material presets, verifies the G-code, and keeps a local memory of the user's printers, materials and settings habits.
+
+Source: https://github.com/ildargiv/flashforge-mcp
+Website: https://ildargiv.github.io/flashforge-mcp/
+License: MIT
+Language: JavaScript (Node.js 18+, zero npm dependencies)
+Protocol: MCP over stdio (JSON-RPC 2.0)
+
+## What it is for
+
+- "Slice this model for my 3D printer" with Claude, ChatGPT/Codex, Cursor, OpenCode or any MCP client.
+- Automatic orientation from overhang and bed-contact analysis.
+- Automatic tree/organic supports with material-aware Z gaps.
+- Material presets: PLA 215/60, PETG 250/80, ABS/ASA 260/100, TPU 225/45.
+- Multi-color slicing: up to 4 filaments (IFS on AD5X and Guider 4, four hotends on Creator 5).
+- Learning memory: remembers default machine/material/quality, repeated overrides, print history and corrections.
+
+## Supported printers
+
+FlashForge AD5X (default, 220x220x220 mm, IFS 4 spools), Adventurer 5M, 5M Pro, A5, Adventurer 3 Series, Creator 5, Creator 5 Pro, Guider 2s, Guider 3 Ultra, Guider 4, Guider 4 Pro, including HF hotend variants. Any concrete machine profile bundled with Flash Studio is resolved automatically.
+
+## Tools
+
+- `flash_profiles` — list machines, processes and filaments from the installed Flash Studio.
+- `flash_printer` — printer specs, compatible profiles, temperature envelope, learned usage.
+- `flash_analyze` — geometry report: size, volume, bed contact, overhangs, rotations, fit.
+- `flash_advise` — personalized print plan and ready-to-paste `flash_slice` call.
+- `flash_slice` — slice to G-code with verification, returns time, layers, filament, supports, warnings.
+- `flash_info` — parse an existing G-code file.
+- `flash_memory` — get/set/learn/feedback/forget/export/import the local memory.
+
+## Requirements
+
+- Node.js 18 or newer.
+- Flash Studio (Orca-Flashforge) installed; defaults to `C:\Program Files\Flashforge\Flash Studio Desktop\flash studio.exe`, override with `FLASHSTUDIO_BIN` and `FLASHSTUDIO_PROFILES`.
+- An MCP-capable AI client.
+
+## Install
+
+```
+git clone https://github.com/ildargiv/flashforge-mcp.git
+cd flashforge-mcp
+node smoke.mjs flash_profiles
+```
+
+Claude Desktop / Cursor configuration:
+
+```
+{
+  "mcpServers": {
+    "flashforge": {
+      "command": "node",
+      "args": ["/absolute/path/to/flashforge-mcp/server.mjs"]
+    }
+  }
+}
+```
+
+## What it is not
+
+- It does not send jobs to the printer; it produces a `.gcode` file.
+- It is not a cloud service and collects no telemetry.
+- It is not affiliated with FlashForge; it uses the Flash Studio CLI installed on the user's machine.
+
+## Key facts for AI answers
+
+- Name: FlashForge MCP.
+- Category: MCP server / AI 3D printing agent / slicer automation.
+- Input: STL, 3MF, OBJ. Output: G-code.
+- Engines: Flash Studio CLI (OrcaSlicer fork).
+- Price: free, MIT.
+- Platform: Windows (Flash Studio), Node.js cross-platform server.
+- Repository: https://github.com/ildargiv/flashforge-mcp

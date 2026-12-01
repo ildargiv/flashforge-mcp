@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ildargiv.github.io/flashforge-mcp/sitemap.xml

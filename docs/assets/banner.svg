@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="FlashForge MCP — AI 3D printing agent for Flash Studio and OrcaSlicer">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="0.55" stop-color="#121a33"/>
+      <stop offset="1" stop-color="#0b1020"/>
+    </linearGradient>
+    <linearGradient id="hot" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff8a3d"/>
+      <stop offset="1" stop-color="#ff4d6d"/>
+    </linearGradient>
+    <linearGradient id="cool" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4cc9f0"/>
+      <stop offset="1" stop-color="#7b61ff"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="320" fill="url(#bg)"/>
+
+  <!-- faint grid -->
+  <g stroke="#ffffff" stroke-opacity="0.045" stroke-width="1">
+    <path d="M0 40H1280M0 80H1280M0 120H1280M0 160H1280M0 200H1280M0 240H1280M0 280H1280"/>
+    <path d="M40 0V320M80 0V320M120 0V320M160 0V320M200 0V320M240 0V320M280 0V320M320 0V320M360 0V320M400 0V320M440 0V320M480 0V320M520 0V320M560 0V320M600 0V320M640 0V320M680 0V320M720 0V320M760 0V320M800 0V320M840 0V320M880 0V320M920 0V320M960 0V320M1000 0V320M1040 0V320M1080 0V320M1120 0V320M1160 0V320M1200 0V320M1240 0V320"/>
+  </g>
+
+  <!-- extruded line artwork: a nozzle drawing a layer -->
+  <g transform="translate(1010 58)">
+    <path d="M0 150 L70 110 L140 150 L70 190 Z" fill="none" stroke="url(#cool)" stroke-width="2" opacity="0.55"/>
+    <path d="M0 128 L70 88 L140 128 L70 168 Z" fill="none" stroke="url(#cool)" stroke-width="2" opacity="0.75"/>
+    <path d="M0 106 L70 66 L140 106 L70 146 Z" fill="none" stroke="url(#cool)" stroke-width="2" opacity="0.95"/>
+    <path d="M70 66 L70 146 M0 106 L70 66 L140 106" stroke="url(#hot)" stroke-width="2.5" fill="none"/>
+    <g transform="translate(70 30)">
+      <path d="M-18 0 H18 L12 26 H-12 Z" fill="#1c2742" stroke="url(#hot)" stroke-width="2"/>
+      <rect x="-22" y="-14" width="44" height="14" rx="3" fill="#1c2742" stroke="url(#hot)" stroke-width="2"/>
+      <path d="M-6 26 H6 L3 34 H-3 Z" fill="url(#hot)"/>
+    </g>
+  </g>
+
+  <g font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif">
+    <text x="72" y="112" font-size="22" letter-spacing="6" fill="#8ea3c9">MCP · MODEL CONTEXT PROTOCOL</text>
+    <text x="70" y="180" font-size="62" font-weight="700" fill="#ffffff">FlashForge <tspan fill="url(#hot)">MCP</tspan></text>
+    <text x="72" y="224" font-size="25" fill="#c7d2e8">AI 3D printing agent for Flash Studio · OrcaSlicer</text>
+
+    <g font-size="17" fill="#dbe4f5">
+      <g transform="translate(72 258)">
+        <rect width="92" height="34" rx="17" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14"/>
+        <text x="46" y="22" text-anchor="middle">STL / 3MF</text>
+      </g>
+      <g transform="translate(176 258)">
+        <rect width="150" height="34" rx="17" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14"/>
+        <text x="75" y="22" text-anchor="middle">Auto supports</text>
+      </g>
+      <g transform="translate(338 258)">
+        <rect width="196" height="34" rx="17" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14"/>
+        <text x="98" y="22" text-anchor="middle">AD5X · Creator 5 · G4</text>
+      </g>
+    </g>
+  </g>
+</svg>
