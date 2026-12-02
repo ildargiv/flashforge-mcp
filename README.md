@@ -82,7 +82,7 @@ The Flash Studio CLI looks like an easy answer, but it has sharp edges that sile
 - It refuses Bambu/Orca `.3mf` containers newer than the bundled CLI (`File Version 2.5.x not supported`).
 - It gives no feedback on whether the settings you asked for were actually applied.
 
-This server fixes those problems, adds a geometry analysis step, and exposes the whole workflow as four MCP tools an agent can reason about.
+This server fixes those problems, adds a geometry analysis step, and exposes the whole workflow as seven MCP tools an agent can reason about.
 
 ## Features
 
@@ -283,8 +283,8 @@ The server keeps a small local profile so the agent does not start from zero eve
 
 What it learns:
 
-- **Your defaults** — machine, material, quality, supports, brim, infill, bed type. Explicit values always win; omitted arguments are filled from memory and the summary lists what was applied (`Из памяти: material=petg, brim=auto`).
-- **Habits per printer** — which quality/support/brim settings you actually choose, and repeated overrides such as `supportTopZDistance=0.3` after supports fused. An override is applied automatically only after it repeats (2+ times, 60%+ of choices).
+- **Your defaults** — machine, material, quality, supports, brim, infill, bed type. Explicit values always win; omitted arguments are filled from memory and the summary lists what was applied (e.g. `material=petg, brim=auto`).
+- **Habits per printer** — which quality/support/brim settings you actually choose, and repeated overrides such as `supportTopZDistance=0.3` after supports fused. A learned override is applied automatically after 2+ matching choices at 60%+ share; a `feedback` correction is weighted as three votes and applies on the next slice.
 - **Material temperatures** — when you pass `nozzleTemp`/`bedTemp` for a material three times with the same value, that becomes the remembered temperature for it.
 - **Print history** — every successful slice is logged (mesh, machine, material, time, grams, supports, brim, orientation, warnings). `flash_memory action=feedback` marks it `success`/`failed`/`partial`, adds a rating and notes, and records corrections for next time.
 - **Facts** — `flash_memory action=learn` attaches free-form notes to a printer or material ("supports fused at 0.26 mm", "dry PETG 4 h").

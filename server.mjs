@@ -14,7 +14,7 @@
 //   FLASHSTUDIO_PROFILES - path to the bundled Flashforge profiles folder
 
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, renameSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, renameSync, statSync, copyFileSync, unlinkSync } from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import { tmpdir, homedir } from "node:os";
 import { join, resolve, basename, extname, dirname, isAbsolute } from "node:path";
@@ -709,6 +709,7 @@ function allMachines() {
 // in process/filament profile filenames (AD5M, C5, G4P, G3U...).
 const MACHINE_ALIASES = {
   ad5m: "adventurer5m", ad5mpro: "adventurer5mpro", ad3: "adventurer3",
+  adventurer3series: "adventurer3",
   c5: "creator5", c5p: "creator5pro", g4: "guider4", g4p: "guider4pro", g3u: "guider3ultra",
 };
 function familyKey(name) {
@@ -775,7 +776,7 @@ function resolveProcess(machinePath, quality = "standard") {
   const compatible = [];
   for (const f of files) {
     try {
-      const j = jsonRead(join(dir, f));
+      const j = flattenProfile(join(dir, f));
       const cp = Array.isArray(j.compatible_printers) ? j.compatible_printers.map((x) => String(x).toLowerCase()) : [];
       if (cp.includes(machineName.toLowerCase())) compatible.push(f);
     } catch {}
@@ -813,7 +814,7 @@ function filamentCompat(path) {
 }
 
 function filamentBase(name) {
-  return String(name).replace(/\s*@.*$/, "").trim();
+  return String(name).replace(/\.json$/i, "").replace(/\s*@.*$/, "").trim();
 }
 
 function maxFilaments(machine) {
@@ -892,7 +893,9 @@ function resolveFilament(arg, machine) {
 }
 
 function resolveFilaments(a, machine) {
-  const names = Array.isArray(a.filaments) && a.filaments.length ? a.filaments : [a.filament];
+  const raw = Array.isArray(a.filaments) && a.filaments.length ? a.filaments : [a.filament];
+  const names = raw.map((n) => (n === undefined || n === null ? null : String(n).trim())).filter(Boolean);
+  if (!names.length) names.push(null); // use the default PLA profile
   const max = maxFilaments(machine);
   if (names.length > max) {
     throw new Error(`${machine.name} supports at most ${max} filament(s) per job; got ${names.length}.`);
@@ -950,18 +953,30 @@ const SUPPORT_STYLES = {
   normal: ["grid", "snug"],
 };
 
-function supportDecision(a, analysis, mat, orientUsed) {
-  const raw = a.supports === undefined || a.supports === null || a.supports === "" ? "auto" : a.supports;
-  const angle = a.supportAngle !== undefined ? Number(a.supportAngle) : 30;
+// Numeric `supports` is both a request for tree support and the overhang angle,
+// so the geometry analysis must use that angle too.
+function supportAngleArg(a) {
+  const raw = a.supports === undefined || a.supports === null || a.supports === "" ? null : a.supports;
+  const numeric = typeof raw === "number" || (typeof raw === "string" && /^\d+(\.\d+)?$/.test(raw.trim()));
+  const angle = numeric
+    ? Number(raw)
+    : (a.supportAngle !== undefined ? Number(a.supportAngle) : 30);
   if (!Number.isFinite(angle) || angle < 0 || angle > 89) {
-    throw new Error(`supportAngle must be 0..89, got "${a.supportAngle}"`);
+    throw new Error(`support angle must be 0..89, got "${numeric ? raw : a.supportAngle}"`);
   }
+  return angle;
+}
+
+function supportDecision(a, analysis, mat, orientation) {
+  const raw = a.supports === undefined || a.supports === null || a.supports === "" ? "auto" : a.supports;
+  const numericRaw = typeof raw === "number" || (typeof raw === "string" && /^\d+(\.\d+)?$/.test(raw.trim()));
+  const angle = supportAngleArg(a);
   const notes = [];
   if (raw === "none") return { enabled: false, notes };
 
   let type = null;
   let auto = false;
-  if (typeof raw === "number" || (typeof raw === "string" && /^\d+(\.\d+)?$/.test(raw.trim()))) {
+  if (numericRaw) {
     type = "tree";
   } else if (raw === "tree" || raw === "normal") {
     type = raw;
@@ -974,14 +989,14 @@ function supportDecision(a, analysis, mat, orientUsed) {
 
   let overhang = null;
   if (analysis) {
-    overhang = orientUsed ? analysis.best.overhang : analysis.asIs.overhang;
+    overhang = (orientation || analysis.asIs).overhang;
   }
   // Without geometry analysis (3MF/AMF) do not guess: enabling supports
   // blindly wastes filament and scars surfaces. Ask for an explicit choice.
   const threshold = Math.max(40, (analysis?.area || 0) * 0.002);
   let needed;
   if (overhang === null) needed = false;
-  else if (orientUsed && overhang <= Math.max(100, analysis.asIs.overhang * 0.08)) needed = false;
+  else if (orientation && overhang <= Math.max(100, analysis.asIs.overhang * 0.08)) needed = false;
   else needed = overhang > threshold;
   if (auto) {
     if (overhang === null) {
@@ -1001,7 +1016,7 @@ function supportDecision(a, analysis, mat, orientUsed) {
     throw new Error(`supportStyle for ${type} must be one of ${SUPPORT_STYLES[type].join(", ")}, got "${style}"`);
   }
   return {
-    enabled: true, type, style, angle,
+    enabled: true, type, style, angle, auto,
     onBuildPlateOnly: a.supportOnBuildPlateOnly === true,
     topZ: a.supportTopZDistance,
     bottomZ: a.supportBottomZDistance,
@@ -1016,7 +1031,7 @@ function supportDecision(a, analysis, mat, orientUsed) {
   };
 }
 
-function brimDecision(a, analysis, mat, orientUsed) {
+function brimDecision(a, analysis, mat, orientation) {
   const raw = a.brim === undefined || a.brim === null || a.brim === "" ? "auto" : a.brim;
   const kinds = { none: "no_brim", auto: "auto_brim", outer: "outer_only", ears: "brim_ears" };
   if (!kinds[raw]) throw new Error(`brim must be auto|none|outer|ears, got "${raw}"`);
@@ -1027,7 +1042,7 @@ function brimDecision(a, analysis, mat, orientUsed) {
 
   // "auto": keep the profile default unless the part looks warp-prone.
   if (!analysis) return { type: "auto_brim", width: a.brimWidth, gap: a.brimGap, notes: [] };
-  const o = orientUsed ? analysis.best : analysis.asIs;
+  const o = orientation || analysis.asIs;
   const minXY = Math.max(1, Math.min(o.footprintBox[0], o.footprintBox[1]));
   const contactRatio = o.footprint > 0 ? o.contact / o.footprint : 0;
   const tall = o.height / minXY > 4;
@@ -1199,7 +1214,7 @@ async function toolSlice(a = {}) {
 
   const bounds = meshBounds(input);
   const fit = checkFit(machine, bounds);
-  const angle = a.supportAngle !== undefined ? Number(a.supportAngle) : 30;
+  const angle = supportAngleArg(a);
   let analysis = null;
   try { analysis = analyzeMesh(input, angle); } catch { analysis = null; }
 
@@ -1240,14 +1255,17 @@ async function toolSlice(a = {}) {
   }
 
   // --- supports + brim ----------------------------------------------------
-  const sup = supportDecision(a, analysis, mat, useOrient);
-  const brim = brimDecision(a, analysis, mat, useOrient);
+  // Pass the actual rotated orientation object, not a boolean: the decision
+  // functions read its overhang/contact/footprint.
+  const chosenOrient = useOrient ? (bestOther || (analysis ? analysis.best : null)) : null;
+  const sup = supportDecision(a, analysis, mat, chosenOrient);
+  const brim = brimDecision(a, analysis, mat, chosenOrient);
   const notes = [...sup.notes, ...brim.notes];
   if (orientNote) notes.unshift(orientNote);
   if (memWrap.used.length) notes.push(`Из памяти: ${memWrap.used.join(", ")}.`);
-  if (!analysis) notes.push("Геометрический анализ недоступен (3MF/иной формат) — решения по поддержкам и бриму без анализа свесов.");
+  if (!analysis) notes.push("Геометрический анализ недоступен — решения по поддержкам и бриму без анализа свесов.");
   if (sup.enabled && mat && mat.key === "tpu") notes.push("TPU: поддержки плохо отделяются — по возможности печатай без них.");
-  if (sup.enabled && a.supports === "auto" && analysis) notes.push("Поддержки выбраны автоматически; если свесы — часть дизайна, поставь supports:\"none\".");
+  if (sup.enabled && sup.auto && analysis) notes.push("Поддержки выбраны автоматически; если свесы — часть дизайна, поставь supports:\"none\".");
 
   const processProfile = buildProcessOverrides(flattenProfile(processRes.path), a, { mat, supports: sup, brim });
   const filaments = filamentPaths.map((p) => flattenProfile(p));
@@ -1340,7 +1358,14 @@ async function toolSlice(a = {}) {
   if (fallbackNote) notes.unshift(fallbackNote);
   const outArg = a.out ? (isAbsolute(a.out) ? a.out : resolve(process.cwd(), a.out)) : undefined;
   const out = outArg || resolve(process.cwd(), basename(input, extname(input)) + ".gcode");
-  renameSync(join(dir, produced[0]), out);
+  mkdirSync(dirname(out), { recursive: true });
+  try {
+    renameSync(join(dir, produced[0]), out);
+  } catch {
+    // tmpdir and the output path may be on different volumes (EXDEV on POSIX).
+    copyFileSync(join(dir, produced[0]), out);
+    try { unlinkSync(join(dir, produced[0])); } catch {}
+  }
 
   const s = parseSummary(out);
   const applied = appliedSettings(out);
@@ -1365,7 +1390,7 @@ async function toolSlice(a = {}) {
   if (brim.width !== undefined) want("brim_width", String(Number(brim.width)));
   if (a.raft === true || typeof a.raft === "number") want("raft_layers", processProfile.raft_layers);
   if (sup.enabled && !s.supportG) warnings.push("Поддержки включены, но в G-code нет поддержек — возможно, свесов нет или они заблокированы.");
-  const residualOverhang = analysis ? (useOrient ? analysis.best.overhang : analysis.asIs.overhang) : null;
+  const residualOverhang = analysis ? (useOrient ? (bestOther || analysis.best).overhang : analysis.asIs.overhang) : null;
   if (!sup.enabled && residualOverhang !== null && residualOverhang > 80) {
     warnings.push(`Поддержки выключены, но анализ видит свесы ${residualOverhang.toFixed(0)} мм² — проверь preview.`);
   }
@@ -1427,7 +1452,7 @@ async function toolSlice(a = {}) {
     s.nozzle ? `Nozzle:   ${s.nozzle}C` : "",
     s.bed ? `Bed:      ${s.bed}C` : "",
     sup.enabled
-      ? `Supports: ${sup.type}(auto)/${sup.style}, ${sup.angle}°, gap ${processProfile.support_top_z_distance} мм${s.supportG ? `, ~${s.supportG} g` : ""}`
+      ? `Supports: ${sup.type}${sup.auto ? "(auto)" : ""}/${sup.style}, ${sup.angle}°, gap ${processProfile.support_top_z_distance} мм${s.supportG ? `, ~${s.supportG} g` : ""}`
       : `Supports: none${analysis ? ` (свесы ${analysis.asIs.overhang.toFixed(1)} мм²)` : ""}`,
     brim.type !== "auto_brim" || s.brimG
       ? `Brim:     ${brim.type}${brim.width !== undefined ? ` ${brim.width} мм` : ""}${s.brimG ? `, ~${s.brimG} g` : ""}`
@@ -1477,7 +1502,7 @@ async function toolAnalyze(a = {}) {
   const an = analyzeMesh(input, angle);
   if (!an) {
     const b = meshBounds(input);
-    if (!b) return text(`Не удалось разобрать геометрию ${input} (3MF/AMF/OFF не анализируются).`, true);
+    if (!b) return text(`Не удалось разобрать геометрию ${input}; проверь файл или сохрани модель в STL.`, true);
     const fit = checkFit(machine, b);
     return text([
       `Model:    ${input}`,
@@ -1733,6 +1758,9 @@ function memoryDefaults(m, machineKey, materialKey) {
     if (v !== null) overrides[f] = coerceValue(v);
   }
   const mat = materialKey ? m.materials[String(materialKey).toUpperCase()] : null;
+  const profTemps = materialKey && prof.temps
+    ? (prof.temps[String(materialKey).toLowerCase()] || prof.temps[String(materialKey).toUpperCase()] || {})
+    : {};
   const learnedTemp = (seen) => {
     const v = dominant(seen, 3, 0.6);
     return v === null ? null : Number(v);
@@ -1748,8 +1776,8 @@ function memoryDefaults(m, machineKey, materialKey) {
     brim: prof.brim || dominant(settings.brim, 2, 0.6),
     infill,
     bedType: prof.bedType || null,
-    nozzleTemp: mat ? learnedTemp(mat.nozzleSeen) : null,
-    bedTemp: mat ? learnedTemp(mat.bedSeen) : null,
+    nozzleTemp: profTemps.nozzle ?? (mat ? learnedTemp(mat.nozzleSeen) : null),
+    bedTemp: profTemps.bed ?? (mat ? learnedTemp(mat.bedSeen) : null),
     overrides,
   };
 }
@@ -2004,6 +2032,7 @@ async function toolMemory(a = {}) {
   if (action === "get") {
     if (!a.section) return text(JSON.stringify(m, null, 2));
     const sec = String(a.section).toLowerCase();
+    if (sec === "all") return text(JSON.stringify(m, null, 2));
     if (!(sec in m)) throw new Error(`No section "${a.section}". Sections: ${Object.keys(m).join(", ")}.`);
     return text(JSON.stringify(m[sec], null, 2));
   }
@@ -2012,7 +2041,7 @@ async function toolMemory(a = {}) {
     const changed = [];
     if (a.path) {
       const path = String(a.path);
-      if (!/^(profile|temps)\./.test(path)) {
+      if (!/^profile\./.test(path)) {
         throw new Error('Use path "profile.<key>" or "profile.temps.<material>.<nozzle|bed>".');
       }
       setByPath(m, path, coerceValue(a.value));
@@ -2103,7 +2132,11 @@ async function toolMemory(a = {}) {
       }
       pr.outcome = outcome;
     }
-    if (a.rating !== undefined) pr.rating = Number(a.rating);
+    if (a.rating !== undefined) {
+      const r = Number(a.rating);
+      if (!Number.isFinite(r) || r < 1 || r > 5) throw new Error("rating must be 1..5.");
+      pr.rating = r;
+    }
     const notes = a.notes === undefined ? [] : (Array.isArray(a.notes) ? a.notes : [a.notes]).map(String).filter(Boolean);
     if (!Array.isArray(pr.notes)) pr.notes = [];
     for (const n of notes) if (!pr.notes.includes(n)) pr.notes.push(n);
@@ -2159,7 +2192,8 @@ async function toolMemory(a = {}) {
       if (a.key) m.prints = m.prints.filter((p) => String(p.id) !== String(a.key));
       else m.prints = [];
     } else if (["correction", "corrections"].includes(section)) {
-      m.corrections = [];
+      if (a.key) m.corrections = m.corrections.filter((c) => String(c.field) !== String(a.key));
+      else m.corrections = [];
     } else if (section === "profile" || section === "preferences") {
       m.profile = emptyMemory().profile;
     } else {
@@ -2220,14 +2254,15 @@ async function toolPrinter(a = {}) {
   const fam = familyKey(machine.printer_model || machine.name || key);
   const spec = FAMILY_SPECS[fam] || {};
   const nozzle = nozzleOf(machine);
-  const needs = (machine.nozzle_diameter || []).length;
+  const nd = machine.nozzle_diameter;
+  const needs = Array.isArray(nd) ? nd.length : (nd ? 1 : 0);
   const procDir = join(PROFILES, "process");
   const filDir = join(PROFILES, "filament");
   const machineName = String(machine.name || "").toLowerCase();
   const procs = [];
   for (const f of listJson(procDir).filter((x) => !x.startsWith("fdm_"))) {
     try {
-      const j = jsonRead(join(procDir, f));
+      const j = flattenProfile(join(procDir, f));
       const cp = Array.isArray(j.compatible_printers) ? j.compatible_printers.map((x) => String(x).toLowerCase()) : [];
       if (cp.includes(machineName)) procs.push(f.replace(/\.json$/i, ""));
     } catch {}
@@ -2288,7 +2323,10 @@ async function toolAdvise(a = {}) {
   const family = machineFamily(machine);
   const matKey = String(args.material || "pla").toLowerCase();
   const mat = MATERIALS[matKey] ? { key: matKey, ...MATERIALS[matKey] } : null;
-  const angle = args.supportAngle !== undefined ? Number(args.supportAngle) : 30;
+  if (!mat) {
+    throw new Error(`material must be one of ${Object.keys(MATERIALS).join(", ")}, got "${args.material}"`);
+  }
+  const angle = supportAngleArg(args);
 
   let an = null;
   try { an = analyzeMesh(input, angle); } catch { an = null; }
@@ -2314,11 +2352,11 @@ async function toolAdvise(a = {}) {
     else if (asIsFits && best && an.asIs.overhang > 80 && best.overhang < an.asIs.overhang * 0.35) rotate = best;
   }
 
-  const sup = supportDecision(args, an, mat, !!rotate);
-  const brim = brimDecision(args, an, mat, !!rotate);
+  const sup = supportDecision(args, an, mat, rotate);
+  const brim = brimDecision(args, an, mat, rotate);
   const brimKey = { no_brim: "none", auto_brim: "auto", outer_only: "outer", brim_ears: "ears" }[brim.type] || brim.type;
-  const contact = an ? (rotate ? an.best : an.asIs).contact : fit?.size?.[0] || 0;
-  const residual = an ? (rotate ? an.best.overhang : an.asIs.overhang) : null;
+  const contact = an ? (rotate || an.asIs).contact : fit?.size?.[0] || 0;
+  const residual = an ? (rotate || an.asIs).overhang : null;
 
   const risks = [];
   if (mat?.key === "petg") risks.push("PETG гигроскопичен: сушить 65 °C 4–6 ч при треске; стол 80 °C + тонкий клей; не снимать горячим.");
@@ -2366,9 +2404,9 @@ async function toolAdvise(a = {}) {
   const call = { stl: a.stl, machine: key, material: matKey };
   if (args.quality) call.quality = args.quality;
   call.orient = rotate ? "auto" : false;
-  call.supports = sup.enabled ? "tree" : "none";
+  call.supports = sup.enabled ? sup.type : "none";
   if (sup.enabled) {
-    if (args.supportAngle !== undefined) call.supportAngle = Number(args.supportAngle);
+    call.supportAngle = sup.angle;
     if (args.supportStyle) call.supportStyle = args.supportStyle;
     if (args.supportTopZDistance !== undefined) call.supportTopZDistance = Number(args.supportTopZDistance);
   }
@@ -2386,7 +2424,7 @@ async function toolAdvise(a = {}) {
     args.quality ? `Quality:     ${args.quality}` : "",
     an ? `Geometry:    ${an.asIs.size.map((v) => v.toFixed(1)).join(" x ")} мм, ${(an.volume / 1000).toFixed(1)} см³; контакт ${contact.toFixed(0)} мм²; свесы >${angle}° ${residual?.toFixed(1)} мм²` : "",
     an ? `Orientation: ${rotate ? `повернуть ${rotate.label} (свесы ${an.asIs.overhang.toFixed(0)} → ${rotate.overhang.toFixed(0)} мм²)` : "оставить как есть"}` : "",
-    `Supports:    ${sup.enabled ? `tree/${sup.style}, ${sup.angle}°, gap ${args.supportTopZDistance ?? (mat ? mat.supportGap : 0.2)} мм` : "none"}`,
+    `Supports:    ${sup.enabled ? `${sup.type}/${sup.style}, ${sup.angle}°, gap ${args.supportTopZDistance ?? (mat ? mat.supportGap : 0.2)} мм` : "none"}`,
     `Brim:        ${brimKey}${brim.width !== undefined ? ` ${brim.width} мм` : ""}`,
     risks.length ? "Risks:\n" + risks.map((r) => "  - " + r).join("\n") : "",
     learned.length ? "From memory:\n" + learned.map((r) => "  - " + r).join("\n") : "From memory:\n  - (пока пусто — первая нарезка станет началом профиля)",
@@ -2471,9 +2509,10 @@ const TOOLS = [
   {
     name: "flash_analyze",
     description:
-      "Analyze an STL/OBJ before slicing: bounding box, volume, bed-contact area, overhang area above an angle, " +
+      "Analyze an STL/OBJ/3MF before slicing: bounding box, volume, bed-contact area, overhang area above an angle, " +
       "and the same metrics for five axis-aligned re-orientations. Returns concrete advice: rotate, supports " +
-      "(tree/normal + angle), brim width, and whether the part fits the AD5X (220x220x220). 3MF gets bounds only.",
+      "(tree/normal + angle), brim width, and whether the part fits the selected machine (default AD5X, 220x220x220). " +
+      "3MF is parsed when its container is readable; otherwise only bounds are reported.",
     inputSchema: {
       type: "object",
       properties: {

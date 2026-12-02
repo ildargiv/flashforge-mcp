@@ -17,7 +17,7 @@ MCP সার্ভার যা AI এজেন্টকে **FlashForge** প�
 
 - **স্লাইসের আগে জ্যামিতি বিশ্লেষণ** — আকার, আয়তন, পৃষ্ঠ ক্ষেত্র, bed contact, overhang ক্ষেত্র, পাঁচটি বিকল্প orientation ও fit যাচাই।
 - **অটো orientation** — কেবল তখন ঘুরায় যখন overhang কমে বা মডেল ফিট হয় (`--orient 1`)।
-- **অটো support** — tree/organic কেবল واقعی overhang-এ, material-অনুযায়ী gap (PETG 0.26 mm, PLA 0.18 mm)।
+- **অটো support** — tree/organic কেবল প্রকৃত overhang-এ, material-অনুযায়ী gap (PETG 0.26 mm, PLA 0.18 mm)।
 - **অটো brim** — উঁচু/পাতলা বা কম contact-এর অংশে বাইরের brim।
 - **Material preset** — `pla`, `petg`, `abs`, `asa`, `tpu`: profile, nozzle/bed তাপমাত্রা, support gap।
 - **সূক্ষ্ম override** — support style/angle, interface layer, XY দূরত্ব, base pattern, raft, fuzzy skin, fan, প্রথম layer গতি।
