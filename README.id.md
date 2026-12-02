@@ -1,6 +1,6 @@
 # FlashForge MCP — Agen AI untuk pencetakan 3D (Flash Studio / OrcaSlicer)
 
-[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md) · [বাংলা](README.bn.md) · [اردو](README.ur.md)
+[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [বাংলা](README.bn.md) · [اردو](README.ur.md) · [한국어](README.ko.md) · [فارسی](README.fa.md)
 
 Server MCP yang memungkinkan agen AI menyiapkan dan mengiris model 3D untuk printer **FlashForge**: memilih orientasi, support, brim, material dan suhu, lalu menghasilkan `.gcode` siap cetak. Ia memakai CLI **Flash Studio** (fork OrcaSlicer yang dibundel dengan FlashForge), jadi pengirisan tetap lokal dan reproducible.
 

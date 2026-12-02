@@ -1,6 +1,6 @@
 # FlashForge MCP — 3D প্রিন্টিংয়ের জন্য AI এজেন্ট (Flash Studio / OrcaSlicer)
 
-[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [اردو](README.ur.md)
+[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [বাংলা](README.bn.md) · [اردو](README.ur.md) · [한국어](README.ko.md) · [فارسی](README.fa.md)
 
 MCP সার্ভার যা AI এজেন্টকে **FlashForge** প্রিন্টারের জন্য 3D মডেল প্রস্তুত ও স্লাইস করতে দেয়: orientation, support, brim, material ও তাপমাত্রা বেছে নিয়ে প্রিন্ট-রেডি `.gcode` তৈরি করে। এটি **Flash Studio** CLI (FlashForge-এর সাথে আসা OrcaSlicer fork) ব্যবহার করে, তাই স্লাইসিং লোকাল ও reproducible থাকে।
 

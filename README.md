@@ -29,7 +29,9 @@
   <a href="README.hi.md">हिन्दी</a> ·
   <a href="README.id.md">Bahasa Indonesia</a> ·
   <a href="README.bn.md">বাংলা</a> ·
-  <a href="README.ur.md">اردو</a>
+  <a href="README.ur.md">اردو</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.fa.md">فارسی</a>
 </p>
 
 # FlashForge MCP — AI 3D printing agent for Flash Studio & OrcaSlicer

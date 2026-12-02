@@ -1,6 +1,6 @@
 # FlashForge MCP — KI-Agent für 3D-Druck (Flash Studio / OrcaSlicer)
 
-[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
+[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [বাংলা](README.bn.md) · [اردو](README.ur.md) · [한국어](README.ko.md) · [فارسی](README.fa.md)
 
 MCP-Server, mit dem ein KI-Agent 3D-Modelle für **FlashForge**-Drucker vorbereitet und slict: Orientierung, Stützen, Brim, Material und Temperaturen wählen und eine druckfertige `.gcode`-Datei erzeugen. Er nutzt die **Flash Studio**-CLI (der OrcaSlicer-Fork aus dem FlashForge-Paket), daher bleibt das Slicen lokal und reproduzierbar.
 

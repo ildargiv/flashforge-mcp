@@ -1,6 +1,6 @@
 # FlashForge MCP — 3D 打印 AI 智能体（Flash Studio / OrcaSlicer）
 
-[English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md)
+[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [বাংলা](README.bn.md) · [اردو](README.ur.md) · [한국어](README.ko.md) · [فارسی](README.fa.md)
 
 MCP 服务器，让 AI 智能体为 **FlashForge** 打印机准备并切片 3D 模型：选择方向、支撑、边缘（brim）、材料和温度，然后输出可直接打印的 `.gcode`。它调用 **Flash Studio** CLI（FlashForge 附带的 OrcaSlicer 分支），因此切片在本地完成，结果与桌面程序一致。
 

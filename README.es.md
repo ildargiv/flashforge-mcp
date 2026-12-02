@@ -1,6 +1,6 @@
 # FlashForge MCP — agente de IA para impresión 3D (Flash Studio / OrcaSlicer)
 
-[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md)
+[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [বাংলা](README.bn.md) · [اردو](README.ur.md) · [한국어](README.ko.md) · [فارسی](README.fa.md)
 
 Servidor MCP que permite a un agente de IA preparar y laminar modelos 3D para impresoras **FlashForge**: elegir orientación, soportes, brim, material y temperaturas, y producir un `.gcode` listo para imprimir. Usa la CLI de **Flash Studio** (el fork de OrcaSlicer incluido con FlashForge), así que el laminado es local y reproducible.
 

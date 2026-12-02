@@ -1,6 +1,6 @@
 # FlashForge MCP — 3D پرنٹنگ کے لیے AI ایجنٹ (Flash Studio / OrcaSlicer)
 
-[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [বাংলা](README.bn.md)
+[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [বাংলা](README.bn.md) · [اردو](README.ur.md) · [한국어](README.ko.md) · [فارسی](README.fa.md)
 
 MCP سرور جو AI ایجنٹ کو **FlashForge** پرنٹرز کے لیے 3D ماڈل تیار اور سلائس کرنے دیتا ہے: orientation، supports، brim، material اور temperatures چن کر پرنٹ-ready `.gcode` بناتا ہے۔ یہ **Flash Studio** CLI (FlashForge کے ساتھ آیا OrcaSlicer fork) استعمال کرتا ہے، اس لیے slicing local اور reproducible رہتی ہے۔
 

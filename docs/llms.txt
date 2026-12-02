@@ -7,7 +7,7 @@ Website: https://ildargiv.github.io/flashforge-mcp/
 License: MIT
 Language: JavaScript (Node.js 18+, zero npm dependencies)
 Protocol: MCP over stdio (JSON-RPC 2.0)
-Documentation languages: English, Russian, Chinese, Spanish, German, French, Portuguese, Japanese, Hindi, Indonesian, Bengali, Urdu.
+Documentation languages: English, Russian, Chinese, Spanish, German, French, Portuguese, Japanese, Hindi, Indonesian, Bengali, Urdu, Korean, Persian.
 
 ## What it is for
 

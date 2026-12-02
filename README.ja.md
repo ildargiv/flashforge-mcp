@@ -1,6 +1,6 @@
 # FlashForge MCP — 3Dプリント向けAIエージェント（Flash Studio / OrcaSlicer）
 
-[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [বাংলা](README.bn.md) · [اردو](README.ur.md)
+[English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [বাংলা](README.bn.md) · [اردو](README.ur.md) · [한국어](README.ko.md) · [فارسی](README.fa.md)
 
 MCPサーバーです。AIエージェントが **FlashForge** プリンター向けに3Dモデルを準備し、スライスできます。向き、サポート、ブリム、材料、温度を選び、印刷可能な `.gcode` を出力します。**Flash Studio** のCLI（FlashForgeに同梱されたOrcaSlicerのフォーク）を使うため、スライスはローカルで再現性があります。
 
