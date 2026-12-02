@@ -40,7 +40,8 @@
     "memory",
     "personalization",
     "print-history",
-    "adaptive-workflow"
+    "adaptive-workflow",
+    "multilingual"
   ],
   "engines": {
     "node": ">=18"

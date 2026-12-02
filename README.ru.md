@@ -1,6 +1,6 @@
 # FlashForge MCP — ИИ-агент для 3D-печати (Flash Studio / OrcaSlicer)
 
-[English](README.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md)
+[English](README.md) · [中文](README.zh.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [বাংলা](README.bn.md) · [اردو](README.ur.md)
 
 MCP-сервер, который позволяет ИИ-агенту подготовить и нарезать 3D-модель для
 принтеров **FlashForge**: выбрать ориентацию, поддержки, брим, материал и
