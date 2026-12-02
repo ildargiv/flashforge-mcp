@@ -1299,6 +1299,20 @@ async function toolSlice(a = {}) {
       f.filament_colors = [hex];
     });
   }
+  if (a.colors !== undefined) {
+    if (!Array.isArray(a.colors) || !a.colors.length) {
+      throw new Error("colors must be a non-empty array of colour names or #RRGGBB values.");
+    }
+    if (a.colors.length > filaments.length) {
+      throw new Error(`colors has ${a.colors.length} entries but only ${filaments.length} filament profile(s) resolved.`);
+    }
+    a.colors.forEach((c, i) => {
+      const hex = parseColor(c);
+      filaments[i].default_filament_colour = [hex];
+      filaments[i].filament_colour = [hex];
+      filaments[i].filament_colors = [hex];
+    });
+  }
 
   const dir = mkdtempSync(join(tmpdir(), "flash-slice-"));
   const tMachine = join(dir, "machine.json");
@@ -2474,6 +2488,7 @@ const TOOLS = [
         filament: { type: "string", description: "Filament profile name (partial match allowed). AD5X variants are auto-picked for the nozzle. Defaults to PLA Basic, or the profile from `material`." },
         filaments: { type: "array", items: { type: "string" }, maxItems: 4, description: "Up to 4 filament names for a multi-color AD5X job (IFS). Overrides `filament`; needs a multi-part 3MF." },
         color: { type: "string", description: "Filament colour for the G-code metadata: a name (orange, red, yellow, green, blue, cyan, purple, pink, black, white, grey, brown) or #RRGGBB. NOTE: the physical colour comes from the filament loaded in the IFS slot." },
+        colors: { type: "array", items: { type: "string" }, maxItems: 4, description: "Per-filament colours for a multi-material job, in `filaments` order. Overrides `color`; names or #RRGGBB." },
         bedType: { type: "string", description: "Bed type for the CLI. Defaults to \"High Temp Plate\"." },
         orient: { type: ["boolean", "string"], default: "auto", description: "\"auto\" (default): rotate only when it clearly removes overhangs or makes the model fit; true/\"always\": pass --orient; false: keep the mesh as-is." },
         supports: { type: ["string", "number"], default: "auto", description: "\"auto\" (default) enables tree supports only when the analyzed overhang is real; \"none\"; \"tree\"; \"normal\"; or a number = tree angle, e.g. 25." },

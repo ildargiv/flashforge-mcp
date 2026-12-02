@@ -56,7 +56,7 @@ test("MCP handshake and tool list", async () => {
     ]);
 
     const slice = list.result.tools.find((t) => t.name === "flash_slice");
-    for (const key of ["machine", "material", "orient", "supports", "brim"]) {
+    for (const key of ["machine", "material", "filaments", "colors", "orient", "supports", "brim"]) {
       assert.ok(slice.inputSchema.properties[key], `flash_slice accepts ${key}`);
     }
     const memory = list.result.tools.find((t) => t.name === "flash_memory");

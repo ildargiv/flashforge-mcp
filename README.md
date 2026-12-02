@@ -222,7 +222,8 @@ Restart the client and ask: *"What FlashForge printers can you slice for?"* — 
 | `filament` | Explicit profile name (partial match), overrides `material`. Nozzle-specific variant is chosen automatically. |
 | `filaments` | Array of up to 4 names for multi-material jobs. |
 | `nozzleTemp`, `bedTemp` | Temperature overrides for third-party filament. |
-| `color` | G-code metadata colour (name or `#RRGGBB`). The physical colour comes from the spool in the IFS slot. |
+| `color` | G-code metadata colour for all filaments (name or `#RRGGBB`). The physical colour comes from the spool in the IFS slot. |
+| `colors` | Per-filament colours in `filaments` order, up to 4 (names or `#RRGGBB`). Overrides `color`. |
 | `bedType` | Build plate type, default `"High Temp Plate"`. |
 
 **Geometry and supports**
