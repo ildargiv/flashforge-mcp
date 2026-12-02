@@ -15,7 +15,7 @@ Documentation languages: English, Russian, Chinese, Spanish, German, French, Por
 - Automatic orientation from overhang and bed-contact analysis.
 - Automatic tree/organic supports with material-aware Z gaps.
 - Material presets: PLA 215/60, PETG 250/80, ABS/ASA 260/100, TPU 225/45.
-- Multi-color slicing: up to 4 filaments (IFS on AD5X and Guider 4, four hotends on Creator 5).
+- Multi-color slicing: up to 4 filaments (IFS on AD5X and Guider 4, four hotends on Creator 5) with per-filament `colors`.
 - Learning memory: remembers default machine/material/quality, repeated overrides, print history and corrections.
 
 ## Supported printers
