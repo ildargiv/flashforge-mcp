@@ -1320,11 +1320,20 @@ function auditGcode(path, opts = {}) {
   const xy = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, seen: false };
   const hot = [], beds = [];
   let x = 0, y = 0, firstFanOn = null, m600 = 0, toolIdx = new Set();
+  // Where inside its layer the fan first switched on: a fan that ramps up after
+  // 95% of layer 1 does not touch the freshly laid first layer, a fan at the
+  // start of it does. Same layer number, different print.
+  let firstFanOnPos = 0, movesInLayer = 0;
+  const layerMoves = {};
   for (const line of g.split("\n")) {
     const s = line.trim();
     if (!s) continue;
     if (s[0] === ";") {
-      if (/^;Z:/i.test(s)) layer++;
+      if (/^;Z:/i.test(s)) {
+        layerMoves[layer] = movesInLayer;
+        movesInLayer = 0;
+        layer++;
+      }
       const m = /^;\s*TYPE:\s*(.+)$/i.exec(s);
       if (m) {
         sec = m[1].trim().toLowerCase();
@@ -1338,7 +1347,7 @@ function auditGcode(path, opts = {}) {
     if (m) { beds.push(+m[1]); continue; }
     if (/^M106\b/.test(s)) {
       const v = /S(\d+)/.exec(s);
-      if (v && +v[1] > 0 && firstFanOn === null) firstFanOn = layer;
+      if (v && +v[1] > 0 && firstFanOn === null) { firstFanOn = layer; firstFanOnPos = movesInLayer; }
       continue;
     }
     if (/^M600\b/.test(s)) { m600++; continue; }
@@ -1351,6 +1360,7 @@ function auditGcode(path, opts = {}) {
       else if (t[0] === "Y") ny = parseFloat(t.slice(1));
       else if (t[0] === "E") e = parseFloat(t.slice(1));
     }
+    if (s[1] === "1" && e !== null && e > 0) movesInLayer++;
     if (s[1] === "1" && e !== null && e > 0 && !/^(custom|purge|wipe)/.test(sec)) {
       xy.seen = true;
       if (nx < xy.minX) xy.minX = nx;
@@ -1368,6 +1378,9 @@ function auditGcode(path, opts = {}) {
   const toolSwitches = m600 + [...toolIdx].filter((i) => i > 0).length + (typeCount.toolchange || 0);
   const declaredLayers = Number((key("total layer number") || "").match(/\d+/)?.[0]) || 0;
   const fanOffLayers = Number(key("close_fan_the_first_x_layers")) || 0;
+  // "in the tail of the layer" needs a layer that is long enough to have a tail.
+  const fanMoves = firstFanOn === null ? 0 : layerMoves[firstFanOn] || 0;
+  const fanTail = firstFanOn !== null && fanMoves >= 10 && firstFanOnPos / fanMoves >= 0.7;
   const ilh = Number(key("initial_layer_print_height")) || 0;
   const firstZ = Number((g.match(/^;Z:([\d.]+)/m) || [])[1]) || 0;
 
@@ -1390,6 +1403,7 @@ function auditGcode(path, opts = {}) {
     nozzleTemps: [...new Set(hot)].sort((a, b) => a - b),
     bedTemps: [...new Set(beds)].sort((a, b) => a - b),
     fanFirstOnLayer: firstFanOn,
+    fanFirstOnTail: fanTail,
     supportSegments: supportSegs,
     toolSwitches,
     materialsRequested: Math.max(filamentIds.length, types.length),
@@ -1400,12 +1414,15 @@ function auditGcode(path, opts = {}) {
   if (!beds.length) warnings.push("В файле нет ни одной команды нагрева стола (M140/M190) — деталь не прилипнет.");
   if (hot.length && Math.max(...hot) < 190) warnings.push(`Сопло максимум ${Math.max(...hot)} °C — подозрительно низкая температура.`);
   // The fan question is material-specific: PLA wants it from layer one, PETG
-  // and friends lose first-layer adhesion when it blows that early. Slicers
-  // also often raise the fan at the very end of layer 1, which only matters
-  // when the profile explicitly asked for a fan-off window.
+  // and friends lose first-layer adhesion when it blows that early. Slicers also
+  // ramp the fan up at the very end of a layer (the shipped Flashforge HS PETG
+  // profile does exactly that with close_fan_the_first_x_layers=1), and that
+  // does not hurt a layer that has already been printed.
   const petgLike = /petg|abs|asa|pc|nylon/i.test(types.join(" "));
   if (firstFanOn !== null && firstFanOn <= Math.max(1, fanOffLayers)) {
-    if (petgLike) {
+    if (fanTail) {
+      notes.push(`Обдув разгоняется в конце слоя ${firstFanOn}, а не в его начале — первый слой это не срывает.`);
+    } else if (petgLike) {
       warnings.push(fanOffLayers >= 1
         ? `Обдув включён на слое ${firstFanOn}, хотя профиль держит его выключенным первые ${fanOffLayers} слоя — у ${types.join("/")} первый слой от этого отклеивается.`
         : `${types.join("/")}: обдув работает уже на первом слое — первый слой отклеится.`);
@@ -1465,7 +1482,9 @@ function auditText(a) {
   const lines = ["Audit:"];
   const f = a.facts;
   lines.push(`  слоёв ${f.layers}, шаг ${f.layerHeight || "?"}, первый слой ${f.initialLayerHeight || "?"} мм @ ${f.initialLayerSpeed || "?"} мм/с`);
-  lines.push(`  сопло ${f.nozzleTemps.join("/") || "?"} °C, стол ${f.bedTemps.join("/") || "?"} °C, обдув с слоя ${f.fanFirstOnLayer ?? "не включается"}`);
+  const fanWhen = f.fanFirstOnLayer === null ? "не включается"
+    : `слоя ${f.fanFirstOnLayer} (${f.fanFirstOnTail ? "конец слоя" : "начало слоя"})`;
+  lines.push(`  сопло ${f.nozzleTemps.join("/") || "?"} °C, стол ${f.bedTemps.join("/") || "?"} °C, обдув с ${fanWhen}`);
   lines.push(`  сегменты: ${f.types || "—"}`);
   lines.push(`  материалов ${f.materialsRequested}, смен инструмента ${f.toolSwitches}, prime tower ${f.primeTower === "0" ? "выключен" : "включён"}`);
   if (f.footprint) {

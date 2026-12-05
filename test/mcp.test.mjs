@@ -262,6 +262,49 @@ function writeBoxStl(path, w, d, h) {
   writeFileSync(path, lines.join("\n"));
 }
 
+// The shipped Flashforge HS PETG profile keeps the fan off for the first layer
+// and ramps it up at the very end of it. That is correct slicing, so the audit
+// must not report it as a first-layer adhesion problem.
+function writeFanTailGcode(path) {
+  const lines = [
+    "; printer_model = TestPrinter",
+    "; nozzle_diameter = 0.4",
+    "; filament_settings_id = Flashforge HS PETG",
+    "; filament_type = PETG",
+    "; print_settings_id = 0.20mm Standard @FF TestPrinter",
+    "; layer_height = 0.2",
+    "; close_fan_the_first_x_layers = 1",
+    "; total layer number = 2",
+    "M140 S75",
+    "M104 S235",
+    ";Z:0.250",
+    ";TYPE:External perimeter",
+  ];
+  for (let i = 1; i <= 30; i++) lines.push(`G1 X${(i % 30) + 1} Y${(i % 20) + 1} E${i}`);
+  lines.push("M106 S200");
+  lines.push("G1 X31 Y21 E31");
+  lines.push(";Z:0.450");
+  lines.push("G1 X31 Y22 E32");
+  writeFileSync(path, lines.join("\n"));
+}
+
+test("fan that ramps up at the end of layer one is not a warning", async () => {
+  const fixtures = writeFixtureProfiles();
+  const gcode = join(fixtures, "fan_tail.gcode");
+  writeFanTailGcode(gcode);
+  const { p, call } = startServer({ FLASHSTUDIO_PROFILES: fixtures, FLASHFORGE_MCP_NO_MEMORY: "1" });
+  try {
+    await init(call);
+    const r = await call("tools/call", { name: "flash_info", arguments: { file: gcode, check: true } });
+    const t = r.result.content[0].text;
+    assert.doesNotMatch(t, /обдув работает уже на первом слое/);
+    assert.doesNotMatch(t, /хотя профиль держит его выключенным/);
+    assert.match(t, /разгоняется в конце слоя 1/, "the tail ramp is reported as a note");
+  } finally {
+    p.kill();
+  }
+});
+
 test("flash_pack plans a plate and writes a re-readable multi-object 3MF", async () => {
   const fixtures = writeFixtureProfiles();
   writeBigMachine(fixtures);
