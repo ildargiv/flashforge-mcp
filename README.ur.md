@@ -84,6 +84,7 @@ OpenCode:
 | `flash_profiles` | Machines (with volume)، processes، filaments؛ `filter` |
 | `flash_printer` | Printer specs، compatible profiles، temperature range، learned usage |
 | `flash_analyze` | Geometry report: size، volume، contact، overhang، rotations، fit |
+| `flash_pack` | ایک ہی بیڈ پر کئی حصے: بریم سمیت لے آؤٹ، کوآرڈینیٹس، ملٹی آبجیکٹ 3MF۔ |
 | `flash_advise` | Personalized print plan اور ready `flash_slice` call |
 | `flash_slice` | Slice to G-code with verification؛ time، layers، filament، supports، warnings؛ memory میں record |
 | `flash_info` | Parse existing `.gcode` |

@@ -84,6 +84,7 @@ OpenCode：
 | `flash_profiles` | 列出机器（含尺寸）、流程和材料。`filter` 过滤。 |
 | `flash_printer` | 打印机规格、兼容配置、温度范围、已学习的使用记录。 |
 | `flash_analyze` | 几何报告：尺寸、体积、接触、悬垂、旋转、是否放得下。 |
+| `flash_pack` | 多零件排版：计入 brim 占位，给出坐标并输出多对象 3MF。 |
 | `flash_advise` | 个性化打印方案和可直接粘贴的 `flash_slice` 调用。 |
 | `flash_slice` | 切片为 G-code，返回时间、层数、耗材、支撑、警告，并写入记忆。 |
 | `flash_info` | 解析已有 `.gcode`。 |

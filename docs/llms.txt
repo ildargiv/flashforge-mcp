@@ -15,7 +15,9 @@ Documentation languages: English, Russian, Chinese, Spanish, German, French, Por
 - Automatic orientation from overhang and bed-contact analysis.
 - Automatic tree/organic supports with material-aware Z gaps.
 - Material presets: PLA 215/60, PETG 250/80, ABS/ASA 260/100, TPU 225/45.
-- Multi-color slicing: up to 4 filaments (IFS on AD5X and Guider 4, four hotends on Creator 5) with per-filament `colors`.
+- Multi-color slicing: up to 4 filaments (IFS on AD5X and Guider 4, four hotends on Creator 5) with per-filament `colors`; the prime tower is forced on and a G-code audit proves the colour change actually happened.
+- Multi-part plates: `flash_pack` fits a set of models on one bed (brim border included), returns part centres in G-code coordinates and plate capacity, and writes a multi-object `.3mf`.
+- Filament guide built from the installed profiles: `docs/materials.md`.
 - Learning memory: remembers default machine/material/quality, repeated overrides, print history and corrections.
 
 ## Supported printers
@@ -27,9 +29,10 @@ FlashForge AD5X (default, 220x220x220 mm, IFS 4 spools), Adventurer 5M, 5M Pro, 
 - `flash_profiles` — list machines, processes and filaments from the installed Flash Studio.
 - `flash_printer` — printer specs, compatible profiles, temperature envelope, learned usage.
 - `flash_analyze` — geometry report: size, volume, bed contact, overhangs, rotations, fit.
-- `flash_advise` — personalized print plan and ready-to-paste `flash_slice` call.
-- `flash_slice` — slice to G-code with verification, returns time, layers, filament, supports, warnings.
-- `flash_info` — parse an existing G-code file.
+- `flash_pack` — pack several models on one bed: brim-aware footprints, 90° rotation, part centres in G-code coordinates, bed fill and capacity, optional multi-object `.3mf` output.
+- `flash_advise` — personalized print plan and ready-to-paste `flash_slice` call; says when the material came from memory and must be confirmed.
+- `flash_slice` — slice to G-code with verification, returns time, layers, filament, supports, warnings; audits every produced file.
+- `flash_info` — parse an existing G-code file; `check: true` runs the audit (first-layer fan, supports without segments, colours without a tool change, layout off the plate, truncated tail).
 - `flash_memory` — get/set/learn/feedback/forget/export/import the local memory.
 
 ## Requirements

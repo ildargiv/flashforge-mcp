@@ -84,6 +84,7 @@ OpenCode:
 | `flash_profiles` | Daftar mesin (dengan volume), proses, filamen; `filter` |
 | `flash_printer` | Spesifikasi printer, profil kompatibel, rentang suhu, penggunaan yang dipelajari |
 | `flash_analyze` | Laporan geometri: ukuran, volume, kontak, overhang, rotasi, muat |
+| `flash_pack` | Beberapa bagian di satu plate: tata letak termasuk brim, koordinat, 3MF multi-objek. |
 | `flash_advise` | Rencana cetak personal dan panggilan `flash_slice` siap tempel |
 | `flash_slice` | Iris ke G-code dengan verifikasi; waktu, lapisan, filamen, support, peringatan; dicatat ke memori |
 | `flash_info` | Analisis `.gcode` yang ada |

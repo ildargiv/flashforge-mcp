@@ -61,6 +61,8 @@ Ask your agent *"slice this bracket for my AD5X in PETG, supports auto, and chec
 - [Tools](#tools)
 - [Quick start](#quick-start)
 - [How the agent decides](#how-the-agent-decides)
+- [Multi-part plates and multi-color](#multi-part-plates-and-multi-color)
+- [Agent workflow protocol](#agent-workflow-protocol)
 - [Memory and personalization](#memory-and-personalization)
 - [Materials and temperatures](#materials-and-temperatures)
 - [3MF and Bambu/Orca projects](#3mf-and-bambuorca-projects)
@@ -92,6 +94,8 @@ This server fixes those problems, adds a geometry analysis step, and exposes the
 - **Automatic brim** — outer brim for tall narrow parts and small contact areas.
 - **Material presets** — `pla`, `petg`, `abs`, `asa`, `tpu` set the right profile, nozzle/bed temperatures and support gap.
 - **Fine-grained overrides** — support style, angle, interface layers, XY clearance, base pattern, raft, fuzzy skin, fan, first-layer speed.
+- **Multi-part plates** — `flash_pack` fits a set of models on one bed (brim border included), reports centres in G-code coordinates and plate capacity, and writes a multi-object `.3mf`.
+- **G-code audit** — `flash_info check: true` (and every slice) reads the finished file: fan on the first layer, supports that were requested but never generated, colours without a tool change, prime tower off, layout off the plate, truncated tail.
 - **Verification after slicing** — the server compares requested settings with the generated G-code and warns when the slicer changed something.
 - **Learns your setup** — remembers the machine, material, quality and override habits you actually use, records failed prints and corrections, and applies them to the next slice. Local JSON, no cloud, opt-out.
 - **Personalized advice** — `flash_advise` prints a ready-to-paste `flash_slice` call with orientation, supports, brim and risks based on the model and your history.
@@ -185,6 +189,20 @@ Edit `claude_desktop_config.json` (Settings → Developer → Edit Config):
 
 Restart the client and ask: *"What FlashForge printers can you slice for?"* — the agent should call `flash_profiles`.
 
+### Optional: the agent skill
+
+`skill/flash-studio/SKILL.md` is a ready-made skill that states the working rules discussed above
+(ask the material, consult the filament guide, plan the plate, verify supports and colors, fix Z before
+temperatures). For OpenCode, copy the folder into your skills directory:
+
+```
+cp -r skill/flash-studio ~/.config/opencode/skills/
+```
+
+For Claude Code, add the same file to your project's `CLAUDE.md` or as a skill; for other agents paste
+the protocol into the system prompt. It only describes how to use the seven MCP tools — nothing to
+install.
+
 ## Tools
 
 | Tool | Purpose |
@@ -192,9 +210,10 @@ Restart the client and ask: *"What FlashForge printers can you slice for?"* — 
 | `flash_profiles` | List machines (with build volumes), processes and filaments from the installed Flash Studio. `filter` narrows the list, e.g. `"AD5X"`, `"PETG"`, `"Creator"`. |
 | `flash_printer` | Inspect one printer or the whole lineup: build volume, nozzle, layer range, multi-material capacity, enclosure, compatible processes and filaments, temperature envelope, plus learned usage and notes. |
 | `flash_analyze` | Geometry report without slicing: size, volume, bed contact, overhang area, five rotated orientations, fit check, recommendations. Works with STL, OBJ and 3MF. |
+| `flash_pack` | Plan a plate of several parts: brim-aware footprints, packing with 90° rotation, part centres in G-code coordinates, bed fill and capacity, `out` writes a multi-object `.3mf`. |
 | `flash_advise` | Personalized plan before slicing: machine/material/quality from memory, orientation, supports, brim, risks, similar past prints and a ready-to-paste `flash_slice` call. |
-| `flash_slice` | Slice a mesh to `.gcode`. Returns time, layers, filament usage, supports/brim weight, temperatures, applied settings and warnings. Records the job in memory. |
-| `flash_info` | Parse an existing `.gcode`: printer, time, layers, filament, supports, infill, temperatures, file size. |
+| `flash_slice` | Slice a mesh to `.gcode`. Returns time, layers, filament usage, supports/brim weight, temperatures, applied settings and warnings. Audits the produced file. Records the job in memory. |
+| `flash_info` | Parse an existing `.gcode`: printer, time, layers, filament, supports, infill, temperatures, file size. `check: true` adds an independent audit (first-layer fan, missing supports, colours without a tool change, layout off the plate, truncated file). |
 | `flash_memory` | Show, set or clear learned preferences; attach facts to a printer/material; report a print outcome and corrections; export/import the profile. |
 
 ### `flash_slice` parameters
@@ -262,8 +281,9 @@ Restart the client and ask: *"What FlashForge printers can you slice for?"* — 
 flash_analyze { stl: "bracket.3mf", machine: "AD5X" }
 flash_slice   { stl: "bracket.3mf", material: "petg", supports: "auto", brim: "auto" }
 flash_slice   { stl: "part.stl", machine: "Creator 5", quality: "fine" }
-flash_slice   { stl: "figure.3mf", filaments: ["PLA Basic", "PLA Matte", "PETG Pro", "PLA Silk"] }
-flash_info    { file: "bracket.gcode" }
+flash_pack    { items: [{ mesh: "ornament.stl", count: 5 }], brim: 5, brimGap: 0, out: "plate.3mf" }
+flash_slice   { stl: "plate.3mf", filaments: ["PLA Basic", "PLA Matte", "PETG Pro", "PLA Silk"] }
+flash_info    { file: "bracket.gcode", check: true }
 ```
 
 More agent-ready prompts in [`examples/prompts.md`](examples/prompts.md).
@@ -277,6 +297,54 @@ The intended order is **fit → orientation → supports → brim → material**
 3. **Supports.** Auto-enables tree/organic when overhang area exceeds `max(40 mm², 0.2% of surface area)`. Grids, lattices and vases are usually printed without supports.
 4. **Adhesion.** Auto-brim when height / smallest side > 4, contact area < 30% of the footprint, or contact < 30 mm².
 5. **Material.** PLA 215/60, PETG 250/80, ABS/ASA 260/100, TPU 225/45, with support gaps tuned so supports don't fuse to the part.
+
+## Multi-part plates and multi-color
+
+**A brim is part of the footprint.** With `brim: 5, brimGap: 0` every part occupies its own size plus
+10 mm on each side, which on a 220 mm plate is often the difference between "fits" and "does not fit".
+`flash_pack` packs with that border included, tries both orientations per part and answers three
+questions the slicer will not: does the set fit, what are the part centres in G-code coordinates
+(measured from the bed corner), and how many more parts of this size would still fit. When the set
+does not fit it names the leftovers and offers a uniform scale, a smaller brim, or a second plate.
+
+With `out` it also writes a **multi-object `.3mf`** — one object per part, position and rotation in the
+item transform. Slicing that file is one job, and it is the only way to give each part its own
+extruder. The slicer may centre the whole group on the plate; the relative layout, gaps and margins are
+kept, so use the numbers to reason about capacity, not to fight the GUI.
+
+```
+flash_pack { items: [{ mesh: "ornament.stl", count: 5 }, { mesh: "star.stl", count: 3 }],
+             machine: "AD5X", brim: 5, brimGap: 0, gap: 5, margin: 3, out: "plate.3mf" }
+flash_slice { stl: "plate.3mf", filaments: ["PLA Basic", "PLA Matte"] }
+```
+
+**Colors have to be verified, not assumed.** `filaments: [...]` loads up to four filament profiles and
+forces the prime (purge) tower on, because a colour change without it smears the previous colour over
+the part. A plain STL is one object, so it prints in one material no matter how many are loaded —
+multi-color needs the multi-object 3MF. Every file produced is audited, and `flash_info` with
+`check: true` re-audits any existing file: materials without a single tool change, prime tower off,
+more materials than the machine has spools, the fan running on the first layer for PETG/ABS, a brim
+that runs off the plate, a truncated tail.
+
+## Agent workflow protocol
+
+The tools are ordered so that the correct workflow is the easy one. The skill in
+[`skill/flash-studio/SKILL.md`](skill/flash-studio/SKILL.md) states the same rules for the agent:
+
+1. **Ask which material.** Never guess it. If `flash_advise` took it from memory, it says so
+   ("уточни материал") and the agent confirms with the user first — material decides temperatures,
+   fan, first-layer speed, adhesion and support gap.
+2. **Consult the filament guide** ([`docs/materials.md`](docs/materials.md)) instead of recalling
+   numbers: it is generated from the installed profiles, and things like PLA LW having flow 0.70 or
+   PETG Pro needing 265 °C are exactly what memory gets wrong.
+3. **Plan the bed before slicing** with `flash_pack` — several models, copies, batches, "what else
+   fits" — and offer the companion parts the capacity line allows.
+4. **Supports from geometry, then checked in the file**: `supports: "auto"` only enables them when the
+   measured overhang is real, and the audit counts support segments so a wrong profile cannot hide a
+   missing (or unwanted) support.
+5. **Check multi-color settings** with the audit after every multi-filament slice.
+6. **When a print lifts off the plate, fix Z before temperatures** — clean nozzle and plate, full
+   recalibration, first-layer test, 0.01–0.02 mm Z-offset steps; the guide has the full order.
 
 ## Memory and personalization
 
@@ -316,6 +384,12 @@ Memory is plain JSON — you can edit it, `export`/`import` it, or `forget` a pr
 | `tpu` | 225 / 45 | 0.22 | `Flashforge TPU 95A` |
 
 For third-party PETG, `material: "petg"` plus `nozzleTemp: 245` is a safe start. Dry PETG for 4–6 hours at 65 °C if you hear popping or see stringing.
+
+The presets above are a starting point, not the whole picture. **[`docs/materials.md`](docs/materials.md)**
+lists every filament profile shipped with Flash Studio for the AD5X (temperatures, fan windows, flow,
+pressure advance, volumetric cap, Tg) read straight from the installed files, plus which material to
+pick for which job, why PETG tears smooth PEI, why ABS/ASA fail on an open frame, and the order of
+operations when a print will not stick.
 
 ## 3MF and Bambu/Orca projects
 
@@ -370,7 +444,10 @@ Yes. `flash_memory { action: "forget", section: "all", confirm: true }` clears i
 Yes, MIT licensed. No telemetry, no cloud calls.
 
 **Does it support multi-color printing?**
-It can slice with up to 4 filaments (IFS on AD5X/Guider 4, four hotends on Creator 5). Slot assignment happens on the printer/Flash Studio side.
+It can slice with up to 4 filaments (IFS on AD5X/Guider 4, four hotends on Creator 5). Slot assignment happens on the printer/Flash Studio side. A prime (purge) tower is turned on automatically for multi-material jobs, and the G-code audit reports when the colour change never happened — which is what you get if you pass several filaments for a single-object mesh: colors need a multi-object `.3mf` (see `flash_pack`).
+
+**Can it put several models on one plate?**
+Yes — `flash_pack` measures every mesh, treats the brim as part of the footprint, packs the bed with rotation, prints part centres in G-code coordinates, tells you the plate capacity ("how many more of these fit") and can write the layout as a multi-object `.3mf` that slices as one job.
 
 **Why not just use the slicer GUI?**
 For a human, the GUI is great. For an agent that has to answer "will this print, and how?", a CLI with geometry analysis and verification is faster, scriptable and auditable.

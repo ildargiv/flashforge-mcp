@@ -30,7 +30,31 @@ Expected: `flash_analyze` with `machine`.
 
 > Slice `C:\models\figure.3mf` for the AD5X using PLA Basic, PLA Matte, PETG Pro and PLA Silk. Remind me which IFS slots to load.
 
-Expected: `flash_slice` with `filaments` and a note about slot mapping.
+Expected: `flash_slice` with `filaments` and a note about slot mapping. The agent should also say that
+a single-object mesh prints in one material and verify the result with the audit.
+
+## Pack a plate of parts
+
+> I have five of `C:\models\ornament.stl` and three of `C:\models\star.stl`. How should they sit on the
+> AD5X plate, and does anything else fit? Then slice the whole plate in PETG.
+
+Expected: `flash_pack { items: [...], brim: 5, brimGap: 0, out: "plate.3mf" }`, then `flash_slice`
+on that 3MF. If the set does not fit, the agent should offer a scale, a smaller brim or a second plate
+rather than silently dropping parts.
+
+## Material first, always
+
+> Print me this hook.
+
+Expected: the agent asks which filament before slicing (or states the material it remembered and asks
+to confirm), then consults `docs/materials.md` for the numbers instead of guessing them.
+
+## Audit a G-code file
+
+> Before I put this plate on the printer: `C:\prints\plate.gcode` — does it actually have the supports
+> and the colors I asked for, is the fan off on the first layer, and does everything stay on the bed?
+
+Expected: `flash_info { file: "plate.gcode", check: true }` and its list of warnings.
 
 ## Learn from a failed print
 

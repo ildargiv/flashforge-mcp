@@ -84,6 +84,7 @@ OpenCode:
 | `flash_profiles` | 機種（体積付き）、プロセス、フィラメント一覧。`filter` で絞り込み。 |
 | `flash_printer` | プリンター仕様、対応プロファイル、温度範囲、学習した使用履歴。 |
 | `flash_analyze` | 形状レポート：サイズ、体積、接触、オーバーハング、回転、収まるか。 |
+| `flash_pack` | 複数のパーツを1枚に配置：brim を含めた座標とマルチオブジェクト 3MF を出力。 |
 | `flash_advise` | 個別化された印刷計画と、そのまま貼れる `flash_slice` 呼び出し。 |
 | `flash_slice` | G-codeへスライス、検証付き。時間、層、フィラメント、サポート、警告を返し、メモリに記録。 |
 | `flash_info` | 既存の `.gcode` を解析。 |

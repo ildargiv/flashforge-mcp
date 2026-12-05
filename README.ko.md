@@ -84,6 +84,7 @@ OpenCode:
 | `flash_profiles` | 기계(볼륨 포함), 공정, 필라멘트 목록; `filter` |
 | `flash_printer` | 프린터 사양, 호환 프로파일, 온도 범위, 학습된 사용 이력 |
 | `flash_analyze` | 형상 보고서: 크기, 부피, 접촉, 오버행, 회전, 적합성 |
+| `flash_pack` | 여러 부품을 한 판에 배치: brim 포함 좌표와 다중 개체 3MF 출력. |
 | `flash_advise` | 개인화 인쇄 계획과 바로 붙여넣을 `flash_slice` 호출 |
 | `flash_slice` | G-code 슬라이스, 검증; 시간, 레이어, 필라멘트, 서포트, 경고; 메모리에 기록 |
 | `flash_info` | 기존 `.gcode` 분석 |

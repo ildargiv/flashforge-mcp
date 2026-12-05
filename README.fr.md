@@ -84,6 +84,7 @@ OpenCode :
 | `flash_profiles` | Liste machines (avec volume), processus et filaments ; `filter` filtre. |
 | `flash_printer` | Spécifications, profils compatibles, plage de température, historique appris. |
 | `flash_analyze` | Rapport géométrique : taille, volume, contact, surplombs, rotations, gabarit. |
+| `flash_pack` | Plusieurs pièces sur le plateau : placement (brim compris), coordonnées et .3MF multi-objets. |
 | `flash_advise` | Plan personnalisé et appel `flash_slice` prêt à coller. |
 | `flash_slice` | Slicing vers G-code avec vérification ; enregistre l'impression en mémoire. |
 | `flash_info` | Analyse un `.gcode` existant. |

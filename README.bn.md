@@ -84,6 +84,7 @@ OpenCode:
 | `flash_profiles` | Machine (volume সহ), process, filament তালিকা; `filter` |
 | `flash_printer` | Printer spec, compatible profile, তাপমাত্রা সীমা, শেখা ব্যবহার |
 | `flash_analyze` | জ্যামিতি রিপোর্ট: আকার, আয়তন, contact, overhang, rotation, fit |
+| `flash_pack` | একটি বেডে একাধিক অংশ: ব্রিমসহ বিন্যাস, স্থানাঙ্ক, মাল্টি-অবজেক্ট 3MF। |
 | `flash_advise` | ব্যক্তিগত প্রিন্ট প্ল্যান ও তৈরি `flash_slice` কল |
 | `flash_slice` | G-code স্লাইস, যাচাই; সময়, layer, filament, support, সতর্কতা; memory-তে লিখে |
 | `flash_info` | বিদ্যমান `.gcode` বিশ্লেষণ |

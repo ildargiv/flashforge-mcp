@@ -159,6 +159,7 @@
     </span>
     <a href="#features">Features</a>
     <a href="#printers">Printers</a>
+    <a href="#plates">Plates</a>
     <a href="#memory">Memory</a>
     <a href="#install">Install</a>
     <a href="#faq">FAQ</a>
@@ -253,6 +254,37 @@ Slice <span class="s">bracket.3mf</span> for my AD5X in PETG. Auto supports, che
           <tr><td>Guider 4 / 4 Pro</td><td>300 × 300 × 300</td><td>0.4 / 0.6 / 0.8 + HF</td><td>IFS, high-flow hotends</td></tr>
         </tbody>
       </table>
+    </div>
+  </section>
+
+  <section id="plates">
+    <div class="wrap">
+      <h2>Whole plates, and colors you can verify</h2>
+      <p class="sub">One part per slice is the easy case. Batches, copies and multi-color jobs are where prints are lost, so the server plans the plate and then reads the finished file back.</p>
+      <div class="steps">
+        <div class="card">
+          <h3>The brim is part of the footprint</h3>
+          <p><code>flash_pack</code> counts a 5 mm brim as 10 mm of extra bed per part, packs with 90° rotation and answers how many more parts fit — with the part centres in G-code coordinates.</p>
+          <pre><span class="k">flash_pack</span> { items: [
+  { mesh: <span class="s">"ornament.stl"</span>, count: 5 },
+  { mesh: <span class="s">"star.stl"</span>, count: 3 }
+], brim: 5, out: <span class="s">"plate.3mf"</span> }
+  Items: 8 размещено
+  Footprint: 213.2 x 214.2 мм, стол 94%
+  Вместимость: максимум 8 таких изделий</pre>
+        </div>
+        <div class="card">
+          <h3>Multi-object 3MF, not a merged STL</h3>
+          <p><code>out</code> writes one object per part with position and rotation, which is the only way to give a part its own extruder. Slicing that file is one job.</p>
+        </div>
+        <div class="card">
+          <h3>The file is read back, not trusted</h3>
+          <p>The audit catches what a preview hides: fan on the first layer for PETG, supports switched on but never generated, two materials without a single tool change, prime tower off, a brim off the plate edge, a truncated tail.</p>
+          <pre><span class="k">flash_info</span> { file: <span class="s">"plate.gcode"</span>, check: true }
+  ВНИМАНИЕ: запрошено 2 материала, но в файле
+    ни одной смены инструмента</pre>
+        </div>
+      </div>
     </div>
   </section>
 
