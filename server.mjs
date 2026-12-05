@@ -8,6 +8,9 @@
 //   flash_slice     - slice an STL/3MF with Flash Studio's CLI (flattened profiles,
 //                     infill/supports/fuzzy-skin overrides, returns print summary)
 //   flash_info      - parse an existing .gcode for estimate/layers/temps/filament
+//                     (check:true adds an independent audit of the file)
+//   flash_pack      - fit several meshes on one bed: layout, coordinates,
+//                     optional multi-object 3MF
 //
 // Config via env:
 //   FLASHSTUDIO_BIN      - path to flash studio.exe (default: standard install dir)
@@ -15,7 +18,7 @@
 
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, renameSync, statSync, copyFileSync, unlinkSync } from "node:fs";
-import { inflateRawSync } from "node:zlib";
+import { inflateRawSync, deflateRawSync } from "node:zlib";
 import { tmpdir, homedir } from "node:os";
 import { join, resolve, basename, extname, dirname, isAbsolute } from "node:path";
 
@@ -295,7 +298,7 @@ function zipAll(buf, nameRe) {
   return out.filter((x) => x.data);
 }
 
-// 3MF transform: 12 floats, row-vector 4x3 (last row = translation).
+// 3MF transform: 12 floats in the spec's row-major 3x4 order.
 function parseTransform(s) {
   if (!s) return null;
   const n = String(s).trim().split(/\s+/).map(Number);
@@ -305,6 +308,11 @@ function parseTransform(s) {
 function applyTransform(p, m) {
   if (!m) return p;
   const [x, y, z] = p;
+  // Layout the slicer ecosystem actually writes: the 3x3 in column-major order
+  // (indices 0-8) and the translation in the last three numbers. The 3MF spec
+  // wording puts translation at m03/m13/m23, but Bambu Studio, OrcaSlicer and
+  // Flash Studio all write "...tx ty tz" — reading the spec order silently
+  // teleports every Bambu project to the bed corner.
   return [
     x * m[0] + y * m[3] + z * m[6] + m[9],
     x * m[1] + y * m[4] + z * m[7] + m[10],
@@ -1059,6 +1067,564 @@ function brimDecision(a, analysis, mat, orientation) {
   return { type: "auto_brim", width: a.brimWidth, gap: a.brimGap, notes: [] };
 }
 
+// ------------------------------------------------------------- 3MF writing
+
+// A plate of several parts can only be described properly in 3MF: a merged STL
+// loses the per-object identity that material assignment and placement rely on.
+// So the server writes 3MF as well as reading it.
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// Minimal ZIP writer: deflate when it pays, store otherwise. Three entries are
+// enough for a valid 3MF package.
+function writeZip(path, entries) {
+  const parts = [], central = [];
+  let offset = 0;
+  for (const e of entries) {
+    const name = Buffer.from(e.name, "utf8");
+    const data = Buffer.isBuffer(e.data) ? e.data : Buffer.from(e.data, "utf8");
+    const deflated = deflateRawSync(data, { level: 9 });
+    const zipIt = deflated.length < data.length;
+    const body = zipIt ? deflated : data;
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);              // UTF-8 file names
+    local.writeUInt16LE(zipIt ? 8 : 0, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(body.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    parts.push(local, name, body);
+    const cen = Buffer.alloc(46);
+    cen.writeUInt32LE(0x02014b50, 0);
+    cen.writeUInt16LE(20, 4);
+    cen.writeUInt16LE(20, 6);
+    cen.writeUInt16LE(0x0800, 8);
+    cen.writeUInt16LE(zipIt ? 8 : 0, 10);
+    cen.writeUInt32LE(crc, 16);
+    cen.writeUInt32LE(body.length, 20);
+    cen.writeUInt32LE(data.length, 24);
+    cen.writeUInt16LE(name.length, 28);
+    cen.writeUInt32LE(offset, 42);
+    central.push(cen, name);
+    offset += local.length + name.length + body.length;
+  }
+  const cd = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  writeFileSync(path, Buffer.concat([...parts, cd, eocd]));
+}
+
+const num = (v) => String(Math.round(v * 1000) / 1000);
+const xmlEsc = (s) => String(s == null ? "" : s)
+  .replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
+
+// De-duplicated vertices + triangle indices + bounds for one mesh.
+function meshTopology(path) {
+  const verts = [], tris = [], seen = new Map();
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const idOf = (p) => {
+    const key = `${num(p[0])}|${num(p[1])}|${num(p[2])}`;
+    let i = seen.get(key);
+    if (i === undefined) {
+      i = verts.length;
+      seen.set(key, i);
+      verts.push(p);
+      for (let k = 0; k < 3; k++) {
+        if (p[k] < min[k]) min[k] = p[k];
+        if (p[k] > max[k]) max[k] = p[k];
+      }
+    }
+    return i;
+  };
+  iterTriangles(path, (a, b, c) => {
+    tris.push([idOf(a), idOf(b), idOf(c)]);
+  });
+  if (!tris.length) return null;
+  return {
+    verts, tris, min, max,
+    size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
+  };
+}
+
+// Item transform for one placement: rotate about Z, drop the part on the plate,
+// put its bounding-box min corner at (x, y) in bed-corner coordinates. Written
+// in the layout load3mf/applyTransform read: 3x3 column-major, translation last
+// (see applyTransform). `scale` is a uniform scale applied before the move.
+function zRotMatrix(rot, min, max, x, y, scale = 1) {
+  const s = Number(scale) || 1;
+  const tz = -min[2] * s;
+  if (rot === 90) return [0, s, 0, -s, 0, 0, 0, 0, s, x + max[1] * s, y - min[0] * s, tz];
+  if (rot === 180) return [-s, 0, 0, 0, -s, 0, 0, 0, s, x + max[0] * s, y + max[1] * s, tz];
+  if (rot === 270) return [0, -s, 0, s, 0, 0, 0, 0, s, x - min[1] * s, y + max[0] * s, tz];
+  return [s, 0, 0, 0, s, 0, 0, 0, s, x - min[0] * s, y - min[1] * s, tz];
+}
+
+// placements: [{ topo, name, x, y, rot }] -> multi-object 3MF (one <object> per
+// unique mesh, one <item> per copy).
+function writeMulti3mf(path, placements) {
+  const ids = new Map();
+  let nextId = 1;
+  const objects = [], items = [];
+  for (const pl of placements) {
+    let id = ids.get(pl.topo);
+    if (id === undefined) {
+      id = nextId++;
+      ids.set(pl.topo, id);
+      const vs = pl.topo.verts.map((p) => `<vertex x="${num(p[0])}" y="${num(p[1])}" z="${num(p[2])}"/>`).join("");
+      const ts = pl.topo.tris.map((t) => `<triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`).join("");
+      objects.push(`<object id="${id}" type="model" name="${xmlEsc(pl.name)}"><mesh>${vs}${ts}</mesh></object>`);
+    }
+    const m = zRotMatrix(pl.rot, pl.topo.min, pl.topo.max, pl.x, pl.y, pl.scale);
+    items.push(`<item objectid="${id}" transform="${m.map(num).join(" ")}"/>`);
+  }
+  const model = `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">` +
+    `<resources>${objects.join("")}</resources><build>${items.join("")}</build></model>`;
+  writeZip(path, [
+    { name: "[Content_Types].xml", data:
+      `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+      `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+      `<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>` },
+    { name: "_rels/.rels", data:
+      `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Target="/3D/3dmodel.model" Id="rel0" ` +
+      `Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>` },
+    { name: "3D/3dmodel.model", data: model },
+  ]);
+  return path;
+}
+
+
+// ------------------------------------------------------------ bed packing
+
+// Shelf packing with 90-degree rotation. Sizes handed in already include the
+// brim border, because a brim eats bed area exactly like the part itself.
+// `soft` keeps placing the remaining parts on new rows instead of failing the
+// whole layout, so the caller can report what fits and what has to wait.
+function packShelves(items, W, D, gap, tryRotate, soft) {
+  const rows = [];
+  const unplaced = [];
+  for (const it of items) {
+    let best = null;
+    for (let ri = 0; ri < rows.length; ri++) {
+      const r = rows[ri];
+      for (const rot of tryRotate ? [0, 90] : [0]) {
+        const w = rot === 90 ? it.d : it.w;
+        const dd = rot === 90 ? it.w : it.d;
+        const used = r.width + gap + w;
+        if (used > W + 1e-6) continue;
+        const grow = Math.max(0, dd - r.depth);
+        // Prefer not to grow the row, then fill the row, then use upper rows.
+        const score = grow * 1000 + ri * 10 - (W - used) * 0.01;
+        if (!best || score < best.score) best = { ri, rot, w, dd, used, score };
+      }
+    }
+    if (best) {
+      const r = rows[best.ri];
+      r.items.push({ item: it, rot: best.rot, w: best.w, d: best.dd, x: r.width + gap });
+      r.width = best.used;
+      r.depth = Math.max(r.depth, best.dd);
+      continue;
+    }
+    const w0 = it.w, d0 = it.d;
+    const fitsAlone = (w0 <= W + 1e-6 && d0 <= D + 1e-6) ||
+      (tryRotate && d0 <= W + 1e-6 && w0 <= D + 1e-6);
+    if (!fitsAlone) {
+      unplaced.push(it);
+      if (!soft) return null;
+      continue;
+    }
+    const rot = tryRotate && w0 > W ? 90 : 0;
+    const w = rot === 90 ? d0 : w0, dd = rot === 90 ? w0 : d0;
+    const depth = rows.reduce((s, r) => s + r.depth, 0) + gap * (rows.length + 1) + dd;
+    if (depth > D + 1e-6) {
+      unplaced.push(it);
+      if (!soft) return null;
+      continue;
+    }
+    rows.push({ items: [{ item: it, rot, w, d: dd, x: 0 }], width: w, depth: dd });
+  }
+  let y = 0;
+  for (const r of rows) {
+    for (const p of r.items) p.y = y;
+    y += r.depth + gap;
+  }
+  const totalDepth = rows.length ? y - gap : 0;
+  const totalWidth = rows.length ? Math.max(...rows.map((r) => r.width)) : 0;
+  return { rows, totalDepth, totalWidth, unplaced };
+}
+
+// Tries several orderings and both rotation policies, keeps the flattest plate.
+function packPlate(items, W, D, gap, tryRotate, soft) {
+  const orders = [
+    [...items].sort((a, b) => Math.max(b.w, b.d) - Math.max(a.w, a.d)),
+    [...items].sort((a, b) => b.w * b.d - a.w * a.d),
+    [...items].sort((a, b) => b.w - a.w),
+    [...items].sort((a, b) => Math.min(b.w, b.d) - Math.min(a.w, a.d)),
+  ];
+  let best = null;
+  for (const order of orders) {
+    for (const rot of tryRotate ? [true, false] : [false]) {
+      const r = packShelves(order, W, D, gap, rot, soft);
+      if (!r) continue;
+      const placed = r.rows.reduce((s, row) => s + row.items.length, 0);
+      if (!best || placed > best.placed ||
+          (placed === best.placed && r.totalDepth < best.totalDepth - 1e-9)) {
+        best = { ...r, placed };
+      }
+    }
+  }
+  return best;
+}
+
+
+// -------------------------------------------------------------- g-code audit
+
+// Independent second look at a finished .gcode: what the file actually does,
+// not what the settings claim. This catches what a preview does not show —
+// the fan blowing on the first layer, supports that were requested but never
+// generated, colours that never change tool, a brim running off the plate.
+function auditGcode(path, opts = {}) {
+  const bed = Number(opts.bed) || 220;
+  const maxFilaments = Number(opts.maxFilaments) || 4;
+  const g = readFileSync(path, "utf8");
+  const head = g.slice(0, 60000);
+  const key = (name) => (head.match(new RegExp("^;\\s*" + name + "\\s*=\\s*(.+)$", "m")) || [])[1]?.trim() || "";
+  const notes = [], warnings = [];
+
+  let layer = 0, sec = "";
+  const typeCount = {};
+  // Min/max tracked in the loop: a 10 MB plate has hundreds of thousands of
+  // moves, and Math.min(...xs) over an array that size overflows the stack.
+  const xy = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, seen: false };
+  const hot = [], beds = [];
+  let x = 0, y = 0, firstFanOn = null, m600 = 0, toolIdx = new Set();
+  for (const line of g.split("\n")) {
+    const s = line.trim();
+    if (!s) continue;
+    if (s[0] === ";") {
+      if (/^;Z:/i.test(s)) layer++;
+      const m = /^;\s*TYPE:\s*(.+)$/i.exec(s);
+      if (m) {
+        sec = m[1].trim().toLowerCase();
+        typeCount[sec] = (typeCount[sec] || 0) + 1;
+      }
+      continue;
+    }
+    let m = /^M10[49]\b.*?S(\d+)/.exec(s);
+    if (m) { hot.push(+m[1]); continue; }
+    m = /^M1[49]0\b.*?S(\d+)/.exec(s);
+    if (m) { beds.push(+m[1]); continue; }
+    if (/^M106\b/.test(s)) {
+      const v = /S(\d+)/.exec(s);
+      if (v && +v[1] > 0 && firstFanOn === null) firstFanOn = layer;
+      continue;
+    }
+    if (/^M600\b/.test(s)) { m600++; continue; }
+    m = /^T(\d+)\b/.exec(s);
+    if (m) { toolIdx.add(+m[1]); continue; }
+    if (s[0] !== "G" || (s[1] !== "0" && s[1] !== "1")) continue;
+    let nx = x, ny = y, e = null;
+    for (const t of s.split(/\s+/).slice(1)) {
+      if (t[0] === "X") nx = parseFloat(t.slice(1));
+      else if (t[0] === "Y") ny = parseFloat(t.slice(1));
+      else if (t[0] === "E") e = parseFloat(t.slice(1));
+    }
+    if (s[1] === "1" && e !== null && e > 0 && !/^(custom|purge|wipe)/.test(sec)) {
+      xy.seen = true;
+      if (nx < xy.minX) xy.minX = nx;
+      if (nx > xy.maxX) xy.maxX = nx;
+      if (ny < xy.minY) xy.minY = ny;
+      if (ny > xy.maxY) xy.maxY = ny;
+    }
+    x = nx; y = ny;
+  }
+
+  const filamentIds = key("filament_settings_id").split(";").filter((s) => s.trim());
+  const types = key("filament_type").split(";").filter((s) => s.trim());
+  const supportSegs = Object.entries(typeCount)
+    .filter(([k]) => /^support/.test(k)).reduce((s, [, v]) => s + v, 0);
+  const toolSwitches = m600 + [...toolIdx].filter((i) => i > 0).length + (typeCount.toolchange || 0);
+  const declaredLayers = Number((key("total layer number") || "").match(/\d+/)?.[0]) || 0;
+  const fanOffLayers = Number(key("close_fan_the_first_x_layers")) || 0;
+  const ilh = Number(key("initial_layer_print_height")) || 0;
+  const firstZ = Number((g.match(/^;Z:([\d.]+)/m) || [])[1]) || 0;
+
+  const facts = {
+    machine: key("printer_model"),
+    nozzleDiameter: key("nozzle_diameter"),
+    filament: key("filament_settings_id"),
+    filamentTypes: types.join("/"),
+    process: key("print_settings_id"),
+    layerHeight: key("layer_height"),
+    initialLayerHeight: ilh || key("initial_layer_print_height"),
+    initialLayerSpeed: key("initial_layer_speed"),
+    brim: key("brim_type"),
+    brimWidth: key("brim_width"),
+    enableSupport: key("enable_support"),
+    supportTopZ: key("support_top_z_distance"),
+    primeTower: key("enable_prime_tower"),
+    ironing: key("ironing_type"),
+    layers: layer,
+    nozzleTemps: [...new Set(hot)].sort((a, b) => a - b),
+    bedTemps: [...new Set(beds)].sort((a, b) => a - b),
+    fanFirstOnLayer: firstFanOn,
+    supportSegments: supportSegs,
+    toolSwitches,
+    materialsRequested: Math.max(filamentIds.length, types.length),
+    types: Object.entries(typeCount).map(([k, v]) => `${k} ${v}`).join(", "),
+    footprint: xy.seen ? { minX: xy.minX, maxX: xy.maxX, minY: xy.minY, maxY: xy.maxY } : null,
+  };
+
+  if (!beds.length) warnings.push("В файле нет ни одной команды нагрева стола (M140/M190) — деталь не прилипнет.");
+  if (hot.length && Math.max(...hot) < 190) warnings.push(`Сопло максимум ${Math.max(...hot)} °C — подозрительно низкая температура.`);
+  // The fan question is material-specific: PLA wants it from layer one, PETG
+  // and friends lose first-layer adhesion when it blows that early. Slicers
+  // also often raise the fan at the very end of layer 1, which only matters
+  // when the profile explicitly asked for a fan-off window.
+  const petgLike = /petg|abs|asa|pc|nylon/i.test(types.join(" "));
+  if (firstFanOn !== null && firstFanOn <= Math.max(1, fanOffLayers)) {
+    if (petgLike) {
+      warnings.push(fanOffLayers >= 1
+        ? `Обдув включён на слое ${firstFanOn}, хотя профиль держит его выключенным первые ${fanOffLayers} слоя — у ${types.join("/")} первый слой от этого отклеивается.`
+        : `${types.join("/")}: обдув работает уже на первом слое — первый слой отклеится.`);
+    } else if (fanOffLayers >= 2) {
+      warnings.push(`Обдув включён на слое ${firstFanOn}, хотя запрошен выключенным первые ${fanOffLayers} слоя.`);
+    } else {
+      notes.push("Обдув включён с первого слоя — для PLA это нормально, для PETG/ABS нет.");
+    }
+  }
+  if (firstFanOn === null) notes.push("Обдув за весь файл ни разу не включался — верхние слои и мосты будут рыхлыми.");
+  if (facts.enableSupport === "1" && supportSegs === 0) {
+    notes.push("Поддержки включены в настройках, но сегментов поддержки в файле нет — свесов не нашлось (проверь, что они и правда не нужны).");
+  }
+  if (facts.enableSupport === "0" && supportSegs > 0) {
+    warnings.push(`Поддержки выключены в настройках, но в файле ${supportSegs} сегментов поддержки — он нарезан другим профилем.`);
+  }
+  if (facts.ironing && facts.ironing !== "no ironing" && !typeCount.ironing) {
+    warnings.push(`Утюжка заявлена (${facts.ironing}), но сегментов Ironing в файле нет.`);
+  }
+  if (facts.brim && facts.brim !== "no_brim" && !typeCount.brim) {
+    warnings.push(`Брим заявлен (${facts.brim}), но сегментов Brim в файле нет.`);
+  }
+  if (declaredLayers && Math.abs(declaredLayers - layer) > 1) {
+    warnings.push(`Слоёв в теле файла ${layer}, в заголовке заявлено ${declaredLayers} — файл обрезан или повреждён.`);
+  }
+  if (ilh && firstZ && Math.abs(firstZ - ilh) > 1e-3) {
+    notes.push(`Первый слой в файле ${firstZ.toFixed(3)} мм, в заголовке ${ilh} мм (GUI ограничивает высоту первого слоя двумя слоями основного).`);
+  }
+  if (facts.footprint) {
+    const f = facts.footprint;
+    const margin = Math.min(f.minX, f.minY, bed - f.maxX, bed - f.maxY);
+    if (f.minX < -0.01 || f.minY < -0.01 || f.maxX > bed + 0.01 || f.maxY > bed + 0.01) {
+      warnings.push(`Сегменты вне стола ${bed}x${bed}: X ${f.minX.toFixed(1)}..${f.maxX.toFixed(1)}, Y ${f.minY.toFixed(1)}..${f.maxY.toFixed(1)} — раскладка или брим вылезли за край.`);
+    } else if (margin < 2) {
+      warnings.push(`Наименьший отступ от края всего ${margin.toFixed(1)} мм — рядом клипсы и край пластины.`);
+    }
+  }
+  if (facts.materialsRequested > 1) {
+    if (facts.primeTower === "0") {
+      warnings.push(`Материалов ${facts.materialsRequested}, но чистящая башня выключена — смена цвета будет мазать по детали.`);
+    }
+    if (toolSwitches === 0) {
+      warnings.push(`Запрошено ${facts.materialsRequested} материала, но в файле ни одной смены инструмента: объектам нужно явно назначить экструдер (одиночный STL красится одним материалом).`);
+    }
+    if (facts.materialsRequested > maxFilaments) {
+      warnings.push(`Материалов ${facts.materialsRequested}, а подач у машины ${maxFilaments}.`);
+    }
+  }
+  const tail = g.trimEnd().split("\n").slice(-25).join("\n");
+  if (!/EXECUTABLE_BLOCK_END|M104 S0|M140 S0|end_at|G28/.test(tail)) {
+    warnings.push("Файл не заканчивается парковкой и остыванием — возможен обрыв при записи.");
+  }
+  return { facts, notes, warnings };
+}
+
+function auditText(a) {
+  const lines = ["Audit:"];
+  const f = a.facts;
+  lines.push(`  слоёв ${f.layers}, шаг ${f.layerHeight || "?"}, первый слой ${f.initialLayerHeight || "?"} мм @ ${f.initialLayerSpeed || "?"} мм/с`);
+  lines.push(`  сопло ${f.nozzleTemps.join("/") || "?"} °C, стол ${f.bedTemps.join("/") || "?"} °C, обдув с слоя ${f.fanFirstOnLayer ?? "не включается"}`);
+  lines.push(`  сегменты: ${f.types || "—"}`);
+  lines.push(`  материалов ${f.materialsRequested}, смен инструмента ${f.toolSwitches}, prime tower ${f.primeTower === "0" ? "выключен" : "включён"}`);
+  if (f.footprint) {
+    lines.push(`  пятно X ${f.footprint.minX.toFixed(1)}..${f.footprint.maxX.toFixed(1)}, Y ${f.footprint.minY.toFixed(1)}..${f.footprint.maxY.toFixed(1)}`);
+  }
+  for (const n of a.notes) lines.push("  note: " + n);
+  for (const w of a.warnings) lines.push("  ВНИМАНИЕ: " + w);
+  if (!a.notes.length && !a.warnings.length) lines.push("  замечаний нет");
+  return lines.join("\n");
+}
+
+
+// ---------------------------------------------------------------- flash_pack
+
+// Fit a whole set of parts on one plate before slicing: the brim border is
+// part of the footprint, the plate is packed with 90-degree rotation allowed,
+// and the answer is concrete coordinates the slicer understands.
+async function toolPack(a = {}) {
+  const machinePath = resolveMachine(a.machine);
+  const machine = flattenProfile(machinePath);
+  const lim = machineLimits(machine);
+  const numOr = (v, d) => (v === undefined || v === null || v === "" ? d : Number(v));
+  const margin = numOr(a.margin, 3);
+  const gap = numOr(a.gap, 5);
+  const brimW = numOr(a.brim, 0);
+  const brimGap = numOr(a.brimGap, 0);
+  const rotate = a.rotate !== false;
+  const pad = brimW + brimGap;
+  if (!Number.isFinite(margin) || margin < 0) throw new Error("margin must be a non-negative number of mm.");
+  if (!Number.isFinite(gap) || gap < 0) throw new Error("gap must be a non-negative number of mm.");
+
+  const specs = [];
+  if (Array.isArray(a.items) && a.items.length) {
+    for (const it of a.items) {
+      if (!it || !it.mesh) throw new Error("items[] entries need a `mesh` path.");
+      specs.push(it);
+    }
+  } else if (Array.isArray(a.meshes) && a.meshes.length) {
+    for (const msh of a.meshes) specs.push({ mesh: msh });
+  } else if (a.mesh) {
+    specs.push({ mesh: a.mesh });
+  } else {
+    throw new Error("Provide `meshes` (paths) or `items` ([{mesh, count, name, scale}]).");
+  }
+
+  const items = [], warnings = [], notes = [];
+  const topos = new Map();
+  for (const spec of specs) {
+    const p = resolve(process.cwd(), spec.mesh);
+    if (!existsSync(p)) throw new Error(`No such file: ${p}`);
+    if (!MESHES.includes(extname(p).toLowerCase())) {
+      throw new Error(`Unsupported input "${p}". Supported: ${MESHES.join(", ")}`);
+    }
+    let topo = topos.get(p);
+    if (topo === undefined) {
+      try { topo = meshTopology(p); } catch { topo = null; }
+      if (!topo) topo = meshBounds(p) ? { size: meshBounds(p).size, min: null, max: null } : null;
+      topos.set(p, topo);
+    }
+    if (!topo || !topo.size) return text(`Не удалось прочитать геометрию ${p}.`, true);
+    const count = Math.max(1, Math.round(numOr(spec.count, 1)));
+    const scale = numOr(spec.scale, 1);
+    if (!Number.isFinite(scale) || scale <= 0) throw new Error(`scale for ${p} must be > 0.`);
+    if (scale !== 1 && a.out) {
+      notes.push(`${basename(p)}: масштаб x${scale} записан в transform объекта 3MF.`);
+    }
+    const label = spec.name || basename(p, extname(p));
+    const raw = [topo.size[0] * scale, topo.size[1] * scale];
+    const h = topo.size[2] * scale;
+    if (h > lim.h + 0.01) warnings.push(`${label}: высота ${h.toFixed(1)} мм больше высоты печати ${lim.h} мм.`);
+    for (let i = 0; i < count; i++) {
+      items.push({
+        label: count > 1 ? `${label} #${i + 1}` : label, base: label, path: p, topo, scale,
+        w: raw[0] + 2 * pad, d: raw[1] + 2 * pad, raw, h,
+      });
+    }
+  }
+
+  const W = lim.w - 2 * margin, D = lim.d - 2 * margin;
+  if (W <= 0 || D <= 0) throw new Error(`margin ${margin} мм leaves no printable area on ${Math.round(lim.w)}x${Math.round(lim.d)}.`);
+  const plan = packPlate(items, W, D, gap, rotate, true);
+  if (!plan || !plan.rows.length) {
+    return text([
+      `Ни одно изделие не встаёт на стол ${Math.round(lim.w)} x ${Math.round(lim.d)} мм`,
+      `с отступом ${margin} и зазором ${gap} (брим ${brimW} мм, gap ${brimGap}).`,
+      `Самое маленькое изделие: ${Math.min(...items.map((i) => Math.min(i.w, i.d))).toFixed(1)} мм в узком месте.`,
+      `Уменьши брим, зазор или масштаб, либо разбей заказ на несколько столов.`,
+    ].join("\n"), true);
+  }
+
+  const placements = [];
+  for (const r of plan.rows) {
+    for (const p of r.items) {
+      placements.push({
+        label: p.item.label, base: p.item.base, path: p.item.path, topo: p.item.topo, scale: p.item.scale,
+        rot: p.rot, w: p.w, d: p.d, raw: p.item.raw, h: p.item.h,
+        x: margin + p.x + pad, y: margin + p.y + pad,
+        cx: margin + p.x + p.w / 2, cy: margin + p.y + p.d / 2,
+      });
+    }
+  }
+
+  const needArea = items.reduce((s, i) => s + i.w * i.d, 0) + gap * gap * Math.max(0, items.length - 1);
+  const freeArea = (W + gap) * (D + gap);
+  const kFit = Math.min(1, Math.floor(Math.sqrt(freeArea / Math.max(1, needArea)) * 100) / 100);
+  const unplaced = plan.unplaced || [];
+  if (unplaced.length) {
+    const uniq = [...new Set(unplaced.map((i) => i.base))];
+    warnings.push(`Не влезает: ${uniq.join(", ")} (${unplaced.length} шт).`);
+    if (kFit < 1) warnings.push(`Единый масштаб x${kFit.toFixed(2)} может вместить всё — повтори со scale.`);
+    if (brimW > 0) warnings.push(`Брим ${brimW} мм съедает ${2 * pad} мм на изделие; без него площадь заметно свободнее.`);
+    warnings.push("Или разбей заказ: часть моделей на этот стол, остальное — вторым столом.");
+  }
+
+  let capacity = null;
+  if (specs.length && placements.length) {
+    const big = items.reduce((m, i) => (i.w * i.d > m.w * m.d ? i : m), items[0]);
+    const copies = Array.from({ length: 24 }, () => ({ ...big, label: "probe" }));
+    const probe = packShelves(copies, W, D, gap, rotate, true);
+    capacity = probe ? probe.rows.reduce((s, r) => s + r.items.length, 0) : 0;
+  }
+
+  let written = "";
+  if (a.out) {
+    const out = isAbsolute(a.out) ? a.out : resolve(process.cwd(), a.out);
+    mkdirSync(dirname(out), { recursive: true });
+    try {
+      writeMulti3mf(out, placements.map((p) => ({ topo: p.topo, name: p.base, x: p.x, y: p.y, rot: p.rot, scale: p.scale })));
+      written = out;
+    } catch (e) {
+      warnings.push(`Не удалось записать 3MF: ${e.message}`);
+    }
+  }
+
+  const rowsCount = plan.rows.length;
+  const footprintW = Math.max(...plan.rows.map((r) => r.width));
+  const fill = 100 * placements.reduce((s, p) => s + p.w * p.d, 0) / (lim.w * lim.d);
+  if (brimW === 0) notes.push("Брим не задан: посчитано по голым габаритам. Для адгезии на нескольких изделиях обычно нужен хотя бы 5 мм.");
+  if (gap === 0) notes.push("Зазор 0: соседние бримы слипаются в одно пятно — снимать деталь будет сложнее.");
+  if (written) notes.push("В 3MF у каждого изделия свой объект: экструдер/цвет назначаются в объекте, а не в STL.");
+  notes.push("Координаты даны от угла стола; слайсер может отцентрировать всю группу целиком — относительное расположение и зазоры сохраняются.");
+  if (a.slice !== false && written) notes.push(`Дальше: flash_slice {"stl":"${written.replace(/\\/g, "\\\\")}", "material": "..."} — стол режется как один проект.`);
+
+  return text([
+    `Plate:     ${basename(machinePath, ".json")} (${Math.round(lim.w)} x ${Math.round(lim.d)} x ${Math.round(lim.h)} мм)`,
+    `Items:     ${placements.length} размещено${unplaced.length ? `, ${unplaced.length} не влезло` : ""}`,
+    `Bed rules: отступ ${margin} мм, зазор ${gap} мм, брим ${brimW} мм (gap ${brimGap}) → пояс +${2 * pad} мм на изделие, поворот ${rotate ? "разрешён" : "запрещён"}`,
+    `Footprint: ${footprintW.toFixed(1)} x ${plan.totalDepth.toFixed(1)} мм, заполнение стола ${fill.toFixed(0)}% (${rowsCount} рядов${capacity !== null ? `, максимум ${capacity} таких изделий` : ""})`,
+    "",
+    "Раскладка (X/Y — центр изделия от угла стола, координаты G-code):",
+    ...placements.map((p) => `  ${p.label.padEnd(22)} X ${p.cx.toFixed(1).padStart(7)}  Y ${p.cy.toFixed(1).padStart(7)}  ` +
+      `поворот ${p.rot}°  ${p.raw[0].toFixed(1)} x ${p.raw[1].toFixed(1)} x ${p.h.toFixed(1)} мм  min (${p.x.toFixed(1)}, ${p.y.toFixed(1)})`),
+    unplaced.length ? "\nНе размещено: " + unplaced.map((i) => i.label).join(", ") : "",
+    written ? `\nWrote:     ${written}` : "",
+    notes.length ? "\nNotes:\n" + notes.map((n) => "  - " + n).join("\n") : "",
+    warnings.length ? "\nWarnings:\n" + warnings.map((w) => "  - " + w).join("\n") : "",
+  ].join("\n"));
+}
+
 // ----------------------------------------------------------------- slice
 
 function buildProcessOverrides(profile, a, ctx = {}) {
@@ -1118,7 +1684,8 @@ const APPLIED_KEYS = [
   "enable_support", "support_type", "support_style", "support_threshold_angle", "support_on_build_plate_only",
   "support_top_z_distance", "support_object_xy_distance", "support_interface_top_layers",
   "support_interface_pattern", "brim_type", "brim_width", "raft_layers", "spiral_mode",
-  "wall_loops", "layer_height",
+  "wall_loops", "layer_height", "enable_prime_tower", "initial_layer_print_height",
+  "initial_layer_speed", "ironing_type",
 ];
 
 function appliedSettings(gcodeFile) {
@@ -1269,6 +1836,18 @@ async function toolSlice(a = {}) {
 
   const processProfile = buildProcessOverrides(flattenProfile(processRes.path), a, { mat, supports: sup, brim });
   const filaments = filamentPaths.map((p) => flattenProfile(p));
+  // Multi-material without a purge/prime tower smears the previous colour over
+  // the part, so it is forced on; a single STL can still only take one colour.
+  if (filaments.length > 1) {
+    processProfile.enable_prime_tower = "1";
+    notes.push(`Материалов: ${filaments.length}; чистящая башня включена автоматически.`);
+    if (extname(input).toLowerCase() !== ".3mf") {
+      notes.push(`${extname(input)} — один объект: весь стол печатается первым материалом. Для multi-color нужен 3MF с несколькими объектами (см. flash_pack).`);
+    }
+  }
+  if (filaments.length > maxFilaments(machine)) {
+    return text(`Машина ${basename(machinePath, ".json")} принимает ${maxFilaments(machine)} материала(ов), запрошено ${filaments.length}.`, true);
+  }
   // These settings live in the filament profile in Flash Studio; process-only
   // overrides are ignored because the filament profile is loaded afterwards.
   if (a.closeFanLayers !== undefined) {
@@ -1422,6 +2001,20 @@ async function toolSlice(a = {}) {
   }
   if (a.brim === "ears") warnings.push("brim:\"ears\" без нарисованных точек работает как обычный брим; для «мышиных ушек» нужен GUI.");
 
+  // Independent audit of the file that was actually produced: fan on the first
+  // layer, supports that were asked for but never generated, colours that never
+  // change tool, a brim that runs past the plate edge.
+  let audit = null;
+  try {
+    audit = auditGcode(out, { bed: limits.w, maxFilaments: maxFilaments(machine) });
+    for (const w of audit.warnings) {
+      if (!warnings.some((t) => t.slice(0, 40) === w.slice(0, 40))) warnings.push(w);
+    }
+    for (const n of audit.notes) notes.push(n);
+  } catch (e) {
+    warnings.push(`Аудит G-code не выполнен: ${e.message}`);
+  }
+
   const memLine = recordSliceMemory(memWrap, {
     machineKey: memWrap.machineKey,
     machine: basename(machinePath, ".json"),
@@ -1472,6 +2065,7 @@ async function toolSlice(a = {}) {
       ? `Brim:     ${brim.type}${brim.width !== undefined ? ` ${brim.width} мм` : ""}${s.brimG ? `, ~${s.brimG} g` : ""}`
       : "",
     memLine || "",
+    audit ? `Audit:    слоёв ${audit.facts.layers}, обдув с слоя ${audit.facts.fanFirstOnLayer ?? "не включался"}, сегментов поддержки ${audit.facts.supportSegments}, смен инструмента ${audit.facts.toolSwitches}, пятно ${audit.facts.footprint ? `${audit.facts.footprint.minX.toFixed(0)}..${audit.facts.footprint.maxX.toFixed(0)} x ${audit.facts.footprint.minY.toFixed(0)}..${audit.facts.footprint.maxY.toFixed(0)}` : "?"}` : "",
     a.color ? `Color:    ${parseColor(a.color)}  (G-code metadata — load this filament into the IFS slot)` : "",
     a.fuzzySkin && a.fuzzySkin !== "none" ? `Fuzzy:    ${a.fuzzySkin}` : "",
     notes.length ? "Notes:\n" + notes.map((n) => "  - " + n).join("\n") : "",
@@ -1487,6 +2081,20 @@ async function toolInfo(a = {}) {
   const head = readFileSync(p, "utf8").slice(0, 30000);
   const machineModel = (head.match(/;\s*printer_model = (.*)/i) || [])[1]?.trim() || "";
   const ap = appliedSettings(p);
+  let audit = "";
+  if (a.check) {
+    // The machine named in the file decides the bed size and the spool count,
+    // so the audit checks the file against the printer it claims to be for.
+    let bed = 220, spools = 4;
+    try {
+      const mp = resolveMachine(machineModel || a.machine);
+      const lj = flattenProfile(mp);
+      const l = machineLimits(lj);
+      bed = l.w;
+      spools = maxFilaments(lj);
+    } catch { /* unknown model in the header: keep the AD5X defaults */ }
+    audit = "\n" + auditText(auditGcode(p, { bed, maxFilaments: spools }));
+  }
   return text([
     `File:    ${p}`,
     machineModel ? `Printer: ${machineModel}` : "",
@@ -1501,6 +2109,7 @@ async function toolInfo(a = {}) {
     s.nozzle ? `Nozzle:  ${s.nozzle}C` : "",
     s.bed ? `Bed:     ${s.bed}C` : "",
     `Size:    ${s.sizeKb} KB`,
+    audit,
   ].filter(Boolean).join("\n"));
 }
 
@@ -2415,6 +3024,15 @@ async function toolAdvise(a = {}) {
   if (matNote?.notes?.length) learned.push(...matNote.notes.map((n) => `note: ${n}`));
   const recentCorr = (m.corrections || []).filter((c) => c.machine === key).slice(-3);
 
+  // Plate budget: one part almost never fills a bed, and an empty bed is wasted
+  // machine time — advise the companion parts that fit next to it.
+  const padSide = (brim.width ?? 0) + (brim.gap ?? 0);
+  const pose = rotate || an?.asIs;
+  const fpW = pose ? (pose.footprintBox?.[0] ?? pose.size?.[0] ?? 0) + 2 * padSide : 0;
+  const fpD = pose ? (pose.footprintBox?.[1] ?? pose.size?.[1] ?? 0) + 2 * padSide : 0;
+  const fillPct = fpW && fpD ? (100 * fpW * fpD) / (lim.w * lim.d) : 0;
+  const capacity = fpW && fpD ? Math.floor((lim.w * lim.d) / (fpW * fpD)) : 0;
+
   const call = { stl: a.stl, machine: key, material: matKey };
   if (args.quality) call.quality = args.quality;
   call.orient = rotate ? "auto" : false;
@@ -2440,6 +3058,13 @@ async function toolAdvise(a = {}) {
     an ? `Orientation: ${rotate ? `повернуть ${rotate.label} (свесы ${an.asIs.overhang.toFixed(0)} → ${rotate.overhang.toFixed(0)} мм²)` : "оставить как есть"}` : "",
     `Supports:    ${sup.enabled ? `${sup.type}/${sup.style}, ${sup.angle}°, gap ${args.supportTopZDistance ?? (mat ? mat.supportGap : 0.2)} мм` : "none"}`,
     `Brim:        ${brimKey}${brim.width !== undefined ? ` ${brim.width} мм` : ""}`,
+    fpW && fpD
+      ? `Plate:       ${fpW.toFixed(0)} x ${fpD.toFixed(0)} мм с бримом — ${fillPct.toFixed(0)}% стола ${capacity > 1 ? `(вместимость ~${capacity} таких изделий)` : ""}`
+      : "",
+    !a.material
+      ? "Уточни материал: он взят из памяти/по умолчанию. Спроси, каким пластиком печатаем, — от него зависят температуры, обдув, адгезия и support gap."
+      : "",
+    capacity > 1 ? `На столе остаётся место: предложи попутные модели через flash_pack {"meshes":["${basename(input)}"],"brim":${brim.width ?? 5}}.` : "",
     risks.length ? "Risks:\n" + risks.map((r) => "  - " + r).join("\n") : "",
     learned.length ? "From memory:\n" + learned.map((r) => "  - " + r).join("\n") : "From memory:\n  - (пока пусто — первая нарезка станет началом профиля)",
     recentCorr.length ? "Past corrections:\n" + recentCorr.map((c) => `  - ${c.field}=${c.value}${c.note ? ` (${c.note})` : ""}`).join("\n") : "",
@@ -2476,7 +3101,10 @@ const TOOLS = [
       "fixes the silent 60 mm/s generic speeds the CLI otherwise falls back to. Geometry is analyzed to choose " +
       "orientation, supports and brim; newer 3MF containers the CLI rejects are re-sliced from the extracted mesh. " +
       "quality: fine (smallest layer), standard (closest to 0.20 mm), draft (largest). Models that do not fit are " +
-      "rejected unless allowOversize=true. Pass up to 4 names in `filaments` for multi-color jobs. Deliverable is a .gcode file.",
+       "rejected unless allowOversize=true. Pass up to 4 names in `filaments` for multi-color jobs (a prime " +
+       "tower is forced on; per-object extruder assignment needs a multi-object 3MF — see flash_pack). " +
+       "Every produced file is audited before the summary comes back: fan on the first layer, supports that " +
+       "never appeared, colours with no tool change, layout outside the plate. Deliverable is a .gcode file.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2540,12 +3168,38 @@ const TOOLS = [
     },
   },
   {
+    name: "flash_pack",
+    description:
+      "Plan a plate of several parts before slicing: measures every mesh, adds the brim border to each footprint " +
+      "(a brim eats bed area exactly like the part), packs the bed with 90° rotation allowed and returns concrete " +
+      "centres in G-code coordinates (measured from the bed corner), plus how full the plate is and how many more " +
+      "parts of that size would fit. Use it whenever the user mentions several models, copies, a batch, or asks " +
+      "\"what else fits on the plate\". If the set does not fit, it reports what does and suggests a uniform scale, " +
+      "a smaller brim, or a second plate. With `out` it also writes a multi-object .3MF (one object per part) that " +
+      "flash_slice can slice as one job and that carries per-object material assignment for multi-color work.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        meshes: { type: "array", items: { type: "string" }, description: "Mesh paths (.stl/.3mf/.obj)." },
+        items: { type: "array", description: "Richer form: [{mesh, count, name, scale}]. count repeats the part.", items: { type: "object", properties: { mesh: { type: "string" }, count: { type: "number" }, name: { type: "string" }, scale: { type: "number" } } } },
+        machine: { type: "string", description: "Machine profile name. Defaults to the AD5X 0.4 nozzle." },
+        brim: { type: "number", description: "Brim width in mm — added around every part, because brims overlap each other." },
+        brimGap: { type: "number", description: "Brim-to-object gap in mm; 0 means the brim touches the part and widens the footprint." },
+        gap: { type: "number", default: 5, description: "Clearance between the brim borders of neighbouring parts, mm." },
+        margin: { type: "number", default: 3, description: "Keep-away from the plate edge (clips), mm." },
+        rotate: { type: "boolean", default: true, description: "Allow 90° rotation of individual parts." },
+        out: { type: "string", description: "Write a multi-object .3MF with this layout to the given path." },
+      },
+    },
+  },
+  {
     name: "flash_info",
-    description: "Parse an existing .gcode and report: printer model, estimated time, layers, filament used (mm / cm3 / g), support/brim material, infill, nozzle/bed temps, vase mode, file size.",
+    description: "Parse an existing .gcode and report: printer model, estimated time, layers, filament used (mm / cm3 / g), support/brim material, infill, nozzle/bed temps, vase mode, file size. With check:true it also audits the file independently — fan on the first layer, supports requested but absent, colours without a tool change, prime tower off, layout outside the plate, truncated tail.",
     inputSchema: {
       type: "object",
       properties: {
         file: { type: "string", description: "Path to a .gcode file, relative to the current directory." },
+        check: { type: "boolean", default: false, description: "Run the G-code audit and print every warning." },
       },
       required: ["file"],
     },
@@ -2601,8 +3255,10 @@ const TOOLS = [
     description:
       "Personalized print plan before slicing: analyzes the mesh, takes machine/material/quality from memory unless " +
       "overridden, decides orientation, supports and brim, lists risks (wet PETG, open frame with ABS, tall parts), " +
-      "shows what is already known about this user and similar past prints, and returns a ready-to-paste flash_slice " +
-      "call. Use when the user asks \"how should I print this?\" or before slicing an unfamiliar model.",
+      "reports how much of the bed the job actually uses and how many more parts fit next to it (flash_pack), says " +
+      "when the material is only a memory default and must be confirmed with the user, shows what is already known " +
+      "about this user and similar past prints, and returns a ready-to-paste flash_slice call. Use it when the user " +
+      "asks \"how should I print this?\", before slicing an unfamiliar model, and instead of guessing a material.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2624,6 +3280,7 @@ const TOOL_HANDLERS = {
   flash_profiles: toolProfiles,
   flash_slice: toolSlice,
   flash_analyze: toolAnalyze,
+  flash_pack: toolPack,
   flash_info: toolInfo,
   flash_printer: toolPrinter,
   flash_memory: toolMemory,
